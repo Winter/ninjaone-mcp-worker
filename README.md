@@ -24,20 +24,25 @@
 - **Every API operation**: 315 tools, one per NinjaOne API v2 operation, generated from NinjaOne's OpenAPI document. See [docs/TOOLS.md](docs/TOOLS.md).
 - **Small footprint**: the assistant gets three tools (find, describe, call), about 2 KiB in all, and looks up the rest as it needs them.
 - **Off unless you turn it on**: the shipped `permissions.json` enables 78 read-only tools. Nothing that changes NinjaOne runs until you allow it.
-- **Your own Cloudflare account**: deploy with one click. Your NinjaOne credentials never leave the Worker.
-- **Fails closed**: a missing secret, weak key or invalid policy stops the server instead of running it open.
+- **Everyone signs in as themselves**: each technician connects with their own NinjaOne account, so an assistant reaches only what that technician's NinjaOne role allows. There is no shared password.
+- **Your own Cloudflare account**: deploy with one click. NinjaOne secrets and tokens never leave the Worker.
+- **Fails closed**: a missing secret or invalid policy stops the server instead of running it open.
 
 > [!NOTE]
 > Not affiliated with or endorsed by NinjaOne. This is version 0.1. The tools were built from the API document. Read [Status and limits](#status-and-limits) before relying on it.
 
 ## How it works
 
-An MCP client (Claude, Cursor, VS Code and others) connects to your Worker and
-signs in with an access key you choose. The Worker reads one file,
-`permissions.json`, to decide which NinjaOne tools that client may use. On
-every call it checks the tool and its arguments against that policy, builds
-the one request the tool is allowed to make, and sends it to NinjaOne with
-credentials stored as Cloudflare secrets.
+An MCP client (Claude, Cursor, VS Code and others) connects to your Worker,
+which sends the technician to NinjaOne to sign in with their own account. From
+then on the Worker makes every call with that technician's NinjaOne token, so
+NinjaOne applies their role: the organizations and devices they may see, and
+what they may do with them. The Worker has no NinjaOne access of its own.
+
+On top of that, the Worker reads one file, `permissions.json`, to decide which
+NinjaOne tools an assistant may use at all. On every call it checks the tool
+and its arguments against that policy, builds the one request the tool is
+allowed to make, and sends it to NinjaOne.
 
 Hiding a tool from the assistant is only a convenience. The real control is
 the check that runs on every call.
@@ -53,28 +58,20 @@ In NinjaOne, go to **Administration → Apps → API → Client App IDs → Add*
 
 | Setting | Value |
 |---|---|
-| Application platform | **API Services (machine-to-machine)** |
-| Allowed grant types | **Client Credentials** |
+| Application platform | **Web** |
+| Redirect URIs | `https://<your-worker>/callback`. If you do not know the Worker's address yet, enter `https://localhost/callback` and correct it in step 3. |
 | Scopes | **Monitoring**. Add **Management** only if you plan to enable tools that change things. |
+| Allowed grant types | **Authorization Code** and **Refresh Token** |
 
 Save, then copy the client ID and client secret. NinjaOne shows the secret only once.
 
-### 2. Make an access key
-
-The access key is the password for your MCP server. Use at least 32 random characters:
-
-```bash
-openssl rand -hex 32
-```
-
-### 3. Click the button and fill in the form
+### 2. Click the button and fill in the form
 
 | Field | Value |
 |---|---|
 | `NINJAONE_BASE_URL` | The address you sign in to NinjaOne at: `https://app.ninjarmm.com`, `https://eu.ninjarmm.com`, `https://oc.ninjarmm.com`, `https://ca.ninjarmm.com` or `https://us2.ninjarmm.com` |
 | `NINJAONE_CLIENT_ID` | From step 1 |
 | `NINJAONE_CLIENT_SECRET` | From step 1 |
-| `MCP_ACCESS_KEY` | From step 2 |
 | `READ_ONLY` | Leave `false`, or set `true` to block every change whatever `permissions.json` says |
 | `TOOL_MODE` | Leave `compact` |
 
@@ -83,6 +80,19 @@ the storage the server needs, and deploys it. When it finishes, open the
 Worker's address. The page either tells you where to point your MCP client or
 lists the settings that are still missing.
 
+### 3. Tell NinjaOne where your Worker is
+
+The Worker's page also shows the redirect URI it needs:
+`https://<your-worker>/callback`. In NinjaOne, open the API application from
+step 1 and check that exact address is one of its redirect URIs. If you put
+the Worker on a custom domain later, add that domain's `/callback` address as
+well.
+
+> [!TIP]
+> NinjaOne can answer a sign-in request it does not accept with a bare
+> `404 Not Found` instead of an explanation. If you see one, compare the API
+> application's redirect URIs, scopes and grant types with step 1.
+
 <details>
 <summary><strong>Prefer to deploy from your own machine?</strong></summary>
 
@@ -90,7 +100,6 @@ lists the settings that are still missing.
 npm install
 npx wrangler secret put NINJAONE_CLIENT_ID
 npx wrangler secret put NINJAONE_CLIENT_SECRET
-npx wrangler secret put MCP_ACCESS_KEY
 npm run deploy
 ```
 
@@ -98,37 +107,29 @@ npm run deploy
 
 ## Connect a client
 
-Your server's MCP address is `https://<your-worker>/mcp`. A client can sign in
-to it in two ways:
+Your server's MCP address is `https://<your-worker>/mcp`. Clients find the
+sign-in on their own, and it is the same for all of them:
 
-| Sign-in | How it works | What the client gets |
-|---|---|---|
-| **Browser sign-in** | The client opens a page on your Worker. Type the access key, tick the [access classes](#access-classes) to grant, and choose **Allow**. | Only the access classes you ticked, and never more than `permissions.json` enables |
-| **Access key** | The client sends the access key as a bearer token. | Everything `permissions.json` enables |
+1. The client opens a page on your Worker. It names the client and shows where access will be sent. Tick the [access classes](#access-classes) to grant.
+2. Choose **Continue to NinjaOne** and sign in with your own NinjaOne account.
+3. NinjaOne sends you back to the Worker, and the client is connected.
 
-Use the browser sign-in wherever you can. Clients find it on their own, and it
-is the only way to give a client less than the full policy. Keep the access
-key for scripts and clients that cannot open a browser.
+The client then works as you. It gets the access classes you ticked, never
+more than `permissions.json` enables, and only what your NinjaOne role allows.
+A sign-in lasts 30 days. Anyone who can sign in to your NinjaOne account and
+approve the API application can connect, each within their own role.
 
 ### Claude
 
 1. Go to [claude.ai/plugins](https://claude.ai/plugins), choose **Add**, then **Custom connector**.
 2. Enter `https://<your-worker>/mcp` and choose **Continue**.
 3. Leave the sign-in method as **OAuth**, which Claude detects, and choose **Add**.
-4. Complete the sign-in page that opens.
-
-To use the access key instead, at step 3 change the sign-in method to
-**API key** with an **Authorization: Bearer** header, enter the access key,
-and choose **Add**.
+4. Complete the sign-in that opens.
 
 ### Claude Code
 
 ```bash
-# Browser sign-in
 claude mcp add --transport http ninjaone https://<your-worker>/mcp
-
-# Access key
-claude mcp add --transport http ninjaone https://<your-worker>/mcp --header "Authorization: Bearer <MCP_ACCESS_KEY>"
 ```
 
 ### ChatGPT
@@ -137,7 +138,7 @@ claude mcp add --transport http ninjaone https://<your-worker>/mcp --header "Aut
 2. Enter a name, such as `NinjaOne`, and under **Connection** enter `https://<your-worker>/mcp`.
 3. Choose **OAuth** for authentication.
 4. Tick **I understand and want to continue**, then choose **Create as a plugin**.
-5. Complete the sign-in page that opens.
+5. Complete the sign-in that opens.
 
 To use it, type `@` in a new chat and pick the plugin. In a workspace, admins
 can publish it to everyone from the Admin Console.
@@ -145,13 +146,8 @@ can publish it to everyone from the Admin Console.
 ### Codex
 
 ```bash
-# Browser sign-in
 codex mcp add ninjaone --url https://<your-worker>/mcp
 codex mcp login ninjaone
-
-# Access key, read from an environment variable
-export NINJAONE_MCP_KEY=<MCP_ACCESS_KEY>
-codex mcp add ninjaone --url https://<your-worker>/mcp --bearer-token-env-var NINJAONE_MCP_KEY
 ```
 
 <details>
@@ -160,20 +156,18 @@ codex mcp add ninjaone --url https://<your-worker>/mcp --bearer-token-env-var NI
 ```toml
 [mcp_servers.ninjaone]
 url = "https://<your-worker>/mcp"
-# For the access key instead of the browser sign-in:
-# bearer_token_env_var = "NINJAONE_MCP_KEY"
 ```
 
-Then run `codex mcp login ninjaone` for the browser sign-in.
+Then run `codex mcp login ninjaone` to sign in.
 
 </details>
 
 ### Other clients
 
 Cursor, VS Code and most other clients take the MCP address as a remote HTTP
-server and start the browser sign-in on their own. For a script, or a client
-that cannot open a browser, send the access key in an
-`Authorization: Bearer <MCP_ACCESS_KEY>` header.
+server and start the sign-in on their own. A script or a client that cannot
+open a browser cannot connect: every connection is a technician's own
+sign-in.
 
 ### Check the connection
 
@@ -305,8 +299,8 @@ pinned `runAs`.
 4. `categories."*"`, if present.
 5. Otherwise the tool is off.
 
-On top of that, a client that signed in through the browser gets only the
-access classes it was granted.
+On top of that, a client gets only the access classes ticked when it signed
+in, and NinjaOne applies the technician's own role to every call.
 
 <details>
 <summary><strong>Secure custom fields</strong></summary>
@@ -317,8 +311,8 @@ custom field report tools (`query_custom_fields`,
 `query_scoped_custom_fields_detailed`), so secure values are not sent to the
 assistant in clear text.
 
-Other custom field tools return whatever NinjaOne returns for your API
-application, so keep `custom-fields` off unless you need it.
+Other custom field tools return whatever NinjaOne returns to the signed-in
+technician, so keep `custom-fields` off unless you need it.
 
 </details>
 
@@ -343,13 +337,14 @@ Editors that understand JSON Schema autocomplete tool names from
 |---|---|
 | Deny by default | Tools, categories and access classes are off until enabled. The check runs on every call. |
 | One endpoint per tool | Arguments are validated so they cannot redirect a call to another endpoint, such as an `id` of `../organizations`. Unknown arguments are refused. |
-| Credentials stay in the Worker | NinjaOne credentials are Cloudflare secrets, sent only to the NinjaOne address you configured, and never follow a redirect. `NINJAONE_BASE_URL` must be an `https` NinjaOne address. |
-| Least NinjaOne scope | A read-only manifest requests only `monitoring`. Enabling any tool that changes things requests `monitoring management`. Override with `NINJAONE_SCOPES`, for example to add `control`. |
-| Sign-in | OAuth 2.1 with PKCE, from Cloudflare's [workers-oauth-provider](https://github.com/cloudflare/workers-oauth-provider). Tokens are stored as hashes. Access tokens last an hour, sign-ins 30 days. |
-| Sign-in page | Shows the client's name and where access will be sent. It cannot be framed, and its form works once, in the browser that opened it. |
-| Rotation | Changing `MCP_ACCESS_KEY` signs every client out. |
-| Audit trail | Each tool call writes one line to Workers Logs: tool, client, access class, outcome, status and duration. Arguments and results are never logged. |
-| Fails closed | Until a missing secret, short access key or invalid `permissions.json` is fixed, the server answers nothing else. Its address lists the wrong settings by name, never by value. |
+| Each technician's own access | Every call is made with the signed-in technician's NinjaOne token, so NinjaOne applies their role. The Worker has no NinjaOne access of its own, and there is no shared key. |
+| Credentials stay in the Worker | The API application's secret is a Cloudflare secret. Each technician's NinjaOne tokens are stored encrypted with their sign-in, under a key only that client's own token unlocks. Neither is given to an MCP client or written to a log. They are sent only to the NinjaOne address you configured, and never follow a redirect. `NINJAONE_BASE_URL` must be an `https` NinjaOne address. |
+| Least NinjaOne scope | A sign-in granted only `read` asks NinjaOne for `monitoring`. One granted any class that changes things asks for `monitoring management`. Override with `NINJAONE_SCOPES`, for example to add `control`. |
+| Sign-in | OAuth 2.1 with PKCE, from Cloudflare's [workers-oauth-provider](https://github.com/cloudflare/workers-oauth-provider), in front of NinjaOne's own sign-in. The server's tokens are stored as hashes. Each lasts at most an hour and ends before the NinjaOne token behind it. Sign-ins last 30 days. |
+| Sign-in page | Shows the client's name and where access will be sent, before anything goes to NinjaOne. It cannot be framed. Its form, and NinjaOne's answer, each work once, in the browser that started the sign-in. |
+| Removing access | When NinjaOne stops honouring a technician's tokens, their calls fail and the sign-in ends at its next renewal, at most an hour later. Only NinjaOne refusing that technician's own renewal ends a sign-in: an outage, or a client secret replaced in NinjaOne before the Worker was updated, makes renewals fail until it is put right and signs nobody out. Pointing the server at a different NinjaOne API application signs everyone out. |
+| Audit trail | Each tool call writes one line to Workers Logs: tool, client, sign-in, access class, outcome, status and duration. Arguments, results and tokens are never logged. |
+| Fails closed | Until a missing secret or invalid `permissions.json` is fixed, the server answers nothing else. Its address lists the wrong settings by name, never by value. |
 
 > [!IMPORTANT]
 > The assistant reads text from NinjaOne, such as device names, ticket text and
@@ -359,14 +354,19 @@ Editors that understand JSON Schema autocomplete tool names from
 <details>
 <summary><strong>What the server does not protect against</strong></summary>
 
-- **No per-organization limits.** The server sees whatever the NinjaOne API
-  application sees. `allowedValues` can pin individual arguments, but that is
-  not tenant isolation.
-- **One shared key.** There are no user accounts. Everyone who signs in uses
-  the same access key, and the audit trail names the client, not a person.
-- **Rate limiting is a brake.** Sign-in allows ten attempts a minute per
-  visitor, counted per Cloudflare location. The length of the access key is
-  what makes guessing hopeless.
+- **It relies on NinjaOne's roles.** Which organizations and devices a
+  technician reaches is decided by NinjaOne, from their role. `permissions.json`
+  applies to everyone alike: it has no per-person or per-organization rules.
+- **A sign-in someone is talked into.** Anyone can ask your Worker to start a
+  sign-in for an app of their own. A technician who approves it and signs in
+  to NinjaOne gives that app their access. The sign-in page shows the app's
+  name and where access will be sent, so read it before continuing.
+- **The audit trail does not name the technician.** NinjaOne's API has no way
+  to ask who signed in, so each line carries a sign-in ID and the client's
+  name. The sign-in ID first appears in the `sign_in` line written when the
+  technician connected.
+- **Rate limiting is a brake.** Each sign-in step allows ten attempts a minute
+  per visitor, counted per Cloudflare location.
 
 </details>
 
@@ -377,10 +377,9 @@ Editors that understand JSON Schema autocomplete tool names from
 | `NINJAONE_BASE_URL` | variable | required | Your NinjaOne address. |
 | `NINJAONE_CLIENT_ID` | secret | required | NinjaOne API application client ID. |
 | `NINJAONE_CLIENT_SECRET` | secret | required | NinjaOne API application client secret. |
-| `MCP_ACCESS_KEY` | secret | required | Password for this server. At least 32 characters, with no spaces or colons. |
 | `READ_ONLY` | variable | `false` | `true` turns off every tool that is not `read`. |
 | `TOOL_MODE` | variable | `compact` | `compact` lists three tools; `full` lists every enabled tool. |
-| `NINJAONE_SCOPES` | variable | from the manifest | NinjaOne scopes to request, separated by spaces. |
+| `NINJAONE_SCOPES` | variable | from each sign-in | NinjaOne scopes every sign-in asks for, separated by spaces. `offline_access` is always added. |
 | `NINJAONE_ALLOW_CUSTOM_HOST` | variable | `false` | `true` accepts a branded portal address that is not a NinjaOne domain. |
 | `MAX_RESPONSE_CHARS` | variable | `100000` | Longest response passed to the assistant. Longer lists are cut at an item boundary, with a note. |
 
@@ -397,14 +396,17 @@ npm run test:e2e      # the real Worker, locally, against a stand-in NinjaOne
 npm run typecheck
 ```
 
-`npm run test:e2e` drives the Worker with the official MCP client, through both
-the access key and the browser sign-in.
+`npm run test:e2e` drives the Worker with the official MCP client through the
+whole sign-in, with a stand-in NinjaOne playing the technicians.
 
 To run the server yourself, copy `.dev.vars.example` to `.dev.vars`, fill it in, and run:
 
 ```bash
 npm run dev
 ```
+
+Signing in to a local server needs its address, `http://localhost:8787/callback`,
+among the NinjaOne API application's redirect URIs.
 
 <details>
 <summary><strong>When NinjaOne changes its API</strong></summary>
@@ -436,7 +438,7 @@ results.
 | `permissions.json` | The policy. |
 | `src/generated/catalog.json` | The 315 tools, generated. |
 | `src/permissions.ts` | Reads and enforces the policy. |
-| `src/ninjaone.ts` | Builds and sends the one request each tool may make. |
+| `src/ninjaone.ts` | Signs technicians in to NinjaOne, and builds and sends the one request each tool may make. |
 | `src/mcp.ts` | The MCP endpoint and the per-call checks. |
 | `src/search.ts` | Tool search: keywords, word forms and typo correction. |
 | `src/auth.ts`, `src/index.ts` | Sign-in and routing. |
@@ -451,10 +453,23 @@ results.
   particular, `write` tools that change which policy or role applies to a
   device (`update_device`, `update_organization_policy_mappings`) indirectly
   change what runs on it.
+- **Signing in with NinjaOne accounts is new.** Checked against a live
+  NinjaOne account, with an API client: the authorization code sign-in,
+  renewal with `offline_access`, and that a technician limited to one
+  organization and one kind of device sees only those. The server's own
+  sign-in has so far run only against the stand-in NinjaOne in the tests. Not
+  checked yet: whether NinjaOne accepts the PKCE values the server sends,
+  whether it replaces the refresh token at each renewal (the server copes
+  either way), how long a refresh token lasts, how soon NinjaOne stops
+  honouring the tokens of a technician you remove, whether it then refuses
+  their renewal with the standard `invalid_grant` (if not, their client
+  reports a server problem until they reconnect, and their calls fail either
+  way), and whether NinjaOne's activity log names the technician.
 - **The API document does not say which NinjaOne scope each endpoint needs.**
-  The server asks for `monitoring`, or `monitoring management` when any tool
-  that changes things is on. If NinjaOne answers 403 for a tool, add the scope
-  it needs to `NINJAONE_SCOPES` and to the API application.
+  A sign-in asks for `monitoring`, or `monitoring management` when it was
+  granted a class that changes things. If NinjaOne answers 403 for a tool the
+  technician's role allows, add the scope it needs to `NINJAONE_SCOPES` and to
+  the API application.
 - **Search quality is measured on made-up phrases**, not real conversations.
   All 50 phrases used while choosing the search words, and all 35 set aside
   beforehand, have a right tool in the first five results. If an assistant
@@ -465,8 +480,7 @@ results.
 
 This project was built quickly, with AI coding agents, to solve an immediate
 problem. AI wrote most of the code, tests and documentation, including the tool
-catalog and the access class given to each tool. It has not had the slow,
-line-by-line human review that a longer-lived project would get.
+catalog and the access class given to each tool. 
 
 Treat it accordingly: read [Status and limits](#status-and-limits), check the
 access classes in [docs/TOOLS.md](docs/TOOLS.md) for every tool you enable, and
@@ -479,8 +493,9 @@ ninjaone-mcp-worker exposes the NinjaOne API to MCP clients, under a policy
 you control, from a Worker you own. Configuration comes from
 `permissions.json` and Worker variables and secrets.
 
-It intentionally does not include user accounts, per-organization tenant
-isolation, or a web UI for editing permissions.
+It intentionally does not include user accounts or roles of its own
+(NinjaOne's are used), a way in for scripts that cannot sign in through a
+browser, or a web UI for editing permissions.
 
 ## License
 
