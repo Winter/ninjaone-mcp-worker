@@ -28,7 +28,7 @@
 - **Fails closed**: a missing secret, weak key or invalid policy stops the server instead of running it open.
 
 > [!NOTE]
-> Not affiliated with or endorsed by NinjaOne. This is version 0.1. The tools were built from the API document and tested against a stand-in server, not yet against a live NinjaOne account. Read [Status and limits](#status-and-limits) before relying on it.
+> Not affiliated with or endorsed by NinjaOne. This is version 0.1. The tools were built from the API document. Read [Status and limits](#status-and-limits) before relying on it.
 
 ## How it works
 
@@ -98,23 +98,87 @@ npm run deploy
 
 ## Connect a client
 
-Your server's MCP address is `https://<your-worker>/mcp`.
+Your server's MCP address is `https://<your-worker>/mcp`. A client can sign in
+to it in two ways:
 
-| Client | How it signs in | What it gets |
+| Sign-in | How it works | What the client gets |
 |---|---|---|
-| Can open a browser (Claude, Claude Code, Cursor, VS Code and most others) | A sign-in page on your Worker: type the access key, tick the kinds of access to grant, choose **Allow** | Only the access classes you ticked: never more than the manifest, and possibly less |
-| Script, or a client that cannot open a browser | The access key sent as a bearer token | Everything the manifest enables |
+| **Browser sign-in** | The client opens a page on your Worker. Type the access key, tick the [access classes](#access-classes) to grant, and choose **Allow**. | Only the access classes you ticked, and never more than `permissions.json` enables |
+| **Access key** | The client sends the access key as a bearer token. | Everything `permissions.json` enables |
+
+Use the browser sign-in wherever you can. Clients find it on their own, and it
+is the only way to give a client less than the full policy. Keep the access
+key for scripts and clients that cannot open a browser.
+
+### Claude
+
+1. Go to [claude.ai/plugins](https://claude.ai/plugins), choose **Add**, then **Custom connector**.
+2. Enter `https://<your-worker>/mcp` and choose **Continue**.
+3. Leave the sign-in method as **OAuth**, which Claude detects, and choose **Add**.
+4. Complete the sign-in page that opens.
+
+To use the access key instead, at step 3 change the sign-in method to
+**API key** with an **Authorization: Bearer** header, enter the access key,
+and choose **Add**.
+
+### Claude Code
 
 ```bash
 # Browser sign-in
 claude mcp add --transport http ninjaone https://<your-worker>/mcp
 
-# Bearer token
+# Access key
 claude mcp add --transport http ninjaone https://<your-worker>/mcp --header "Authorization: Bearer <MCP_ACCESS_KEY>"
 ```
 
-Once connected, ask the assistant what it can do in NinjaOne. It calls
-`ninjaone_find_tools`, which reports what this connection may use.
+### ChatGPT
+
+1. In ChatGPT on the web, go to [chatgpt.com/plugins](https://chatgpt.com/plugins), choose **+**, then **Add custom MCP server**.
+2. Enter a name, such as `NinjaOne`, and under **Connection** enter `https://<your-worker>/mcp`.
+3. Choose **OAuth** for authentication.
+4. Tick **I understand and want to continue**, then choose **Create as a plugin**.
+5. Complete the sign-in page that opens.
+
+To use it, type `@` in a new chat and pick the plugin. In a workspace, admins
+can publish it to everyone from the Admin Console.
+
+### Codex
+
+```bash
+# Browser sign-in
+codex mcp add ninjaone --url https://<your-worker>/mcp
+codex mcp login ninjaone
+
+# Access key, read from an environment variable
+export NINJAONE_MCP_KEY=<MCP_ACCESS_KEY>
+codex mcp add ninjaone --url https://<your-worker>/mcp --bearer-token-env-var NINJAONE_MCP_KEY
+```
+
+<details>
+<summary><strong>Prefer to edit <code>~/.codex/config.toml</code>?</strong></summary>
+
+```toml
+[mcp_servers.ninjaone]
+url = "https://<your-worker>/mcp"
+# For the access key instead of the browser sign-in:
+# bearer_token_env_var = "NINJAONE_MCP_KEY"
+```
+
+Then run `codex mcp login ninjaone` for the browser sign-in.
+
+</details>
+
+### Other clients
+
+Cursor, VS Code and most other clients take the MCP address as a remote HTTP
+server and start the browser sign-in on their own. For a script, or a client
+that cannot open a browser, send the access key in an
+`Authorization: Bearer <MCP_ACCESS_KEY>` header.
+
+### Check the connection
+
+Ask the assistant what it can do in NinjaOne. It calls `ninjaone_find_tools`,
+which reports what this connection may use.
 
 ## How the assistant sees the tools
 
@@ -381,11 +445,6 @@ results.
 
 ## Status and limits
 
-- **Not yet run against a live NinjaOne account.** Request building is tested
-  against NinjaOne's API document and a stand-in server. Expect some tools to
-  need fixes, most likely the five file-upload tools.
-- **The Deploy button is untested** until this repository is public. The build
-  it runs (`npm run check`, then `wrangler deploy`) was verified with a dry run.
 - **Access classes are a judgement call.** They were assigned from each
   operation's method and description. Check [docs/TOOLS.md](docs/TOOLS.md) for
   the tools you enable, and open an issue if one is in the wrong class. In
