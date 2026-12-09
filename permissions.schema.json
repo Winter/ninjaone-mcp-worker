@@ -1,0 +1,3079 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "NinjaOne MCP permission manifest",
+  "description": "What this MCP server may do in NinjaOne. Anything not allowed here is denied.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "categories"
+  ],
+  "definitions": {
+    "toolRule": {
+      "oneOf": [
+        {
+          "type": "boolean",
+          "description": "true turns the tool on, false turns it off, whatever its category says."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Omit to keep whatever the category says."
+            },
+            "allowedValues": {
+              "type": "object",
+              "description": "Argument path (e.g. \"id\" or \"body.id\") -> the only values a call may use.",
+              "additionalProperties": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              }
+            },
+            "forcedValues": {
+              "type": "object",
+              "description": "Argument path -> value the server always sends, whatever the caller asked for.",
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "categories": {
+      "type": "object",
+      "description": "Access classes allowed per category. Categories that are not listed are denied.",
+      "additionalProperties": false,
+      "properties": {
+        "*": {
+          "description": "Fallback for categories that are not listed.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "activities": {
+          "description": "Activity log, running jobs and scheduled tasks across the account.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "alerts": {
+          "description": "Active alerts (triggered conditions) and resetting them.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "assets": {
+          "description": "IT asset management: asset tags, relationships, software licenses, related items, unmanaged and staged devices.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "backup": {
+          "description": "Backup jobs, usage, integrity checks and bandwidth throttling.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "billing": {
+          "description": "PSA billing: accounts, agreements, invoices, products and ticket products.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "custom-fields": {
+          "description": "Custom field definitions and values on devices, organizations, locations and end users, plus custom tabs. Often holds secrets.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "devices": {
+          "description": "Devices and their inventory, patches, services, maintenance, ownership, approval and reboot; device groups.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "documentation": {
+          "description": "Organization documents, document templates and checklists.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "knowledge-base": {
+          "description": "Knowledge base articles, folders and attachments.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "organizations": {
+          "description": "Organizations, locations, policy mappings and agent installers.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "policies": {
+          "description": "Policies, policy conditions and device (node) roles.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "queries": {
+          "description": "Fleet-wide reports: hardware, software, patches, antivirus, health, logged-on users.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "scripting": {
+          "description": "Automation script library and running scripts or built-in actions on a device.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "system": {
+          "description": "Notification channels and the supported third-party software list.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "ticketing": {
+          "description": "Tickets, comments, boards, forms, statuses and ticketing contacts.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "users": {
+          "description": "Technicians, end users, contacts, user roles and their permissions.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "vulnerability": {
+          "description": "Vulnerability scan groups and scan data uploads.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        },
+        "webhooks": {
+          "description": "The account-level API webhook.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "all"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "read",
+                  "write",
+                  "delete",
+                  "execute",
+                  "admin"
+                ],
+                "description": "read, write, delete, execute or admin"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "description": "Per-tool overrides. Takes precedence over categories.",
+      "additionalProperties": false,
+      "properties": {
+        "get_active_jobs": {
+          "description": "List active jobs (activities, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_activities": {
+          "description": "List activities (activities, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_scheduled_tasks": {
+          "description": "List scheduled tasks (activities, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_alerts": {
+          "description": "List active alerts (triggered conditions) (alerts, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "reset_alert": {
+          "description": "Reset alert/condition (alerts, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "reset_alert_with_activity_data": {
+          "description": "Reset alert/condition and provide custom data for activity (alerts, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "batch_tag_assets": {
+          "description": "Batch tag assets (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_asset_relationship_type": {
+          "description": "Create a relationship type (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_asset_relationships": {
+          "description": "Create multiple asset relationships (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_asset_tag": {
+          "description": "Create an Asset Tag (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_related_item": {
+          "description": "Create entity relation (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_related_item_attachment": {
+          "description": "Create Attachment Relation (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_related_items": {
+          "description": "Create entity relations (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_secure_related_item": {
+          "description": "Create Secure Relation (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_software_license": {
+          "description": "Create a Software License (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_staged_device": {
+          "description": "Create staged device (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_unmanaged_device": {
+          "description": "Create an Unmanaged Device (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "decommission_unmanaged_device": {
+          "description": "Decommission an Unmanaged Device (assets, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "decommission_unmanaged_devices": {
+          "description": "Decommission an Unmanaged Device List (assets, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_asset_relationships": {
+          "description": "Delete multiple asset relationships (assets, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_asset_tag": {
+          "description": "Delete an Asset Tag (assets, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_asset_tags": {
+          "description": "Delete several Asset Tags (assets, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_related_item": {
+          "description": "Delete related item (assets, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_related_items": {
+          "description": "Delete related items (assets, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_software_license": {
+          "description": "Delete a Software License (assets, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_unmanaged_device": {
+          "description": "Delete an Unmanaged Device (assets, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "download_related_item_attachment": {
+          "description": "Download related item attachment (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_all_related_items": {
+          "description": "List all related items (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_asset_relationship_types": {
+          "description": "Get all relationship types (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_asset_relationships": {
+          "description": "Get all asset relationships (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_asset_tags": {
+          "description": "Get Asset Tags (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_entity_asset_relationships": {
+          "description": "Get all asset relationships for an entity (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_related_item_attachments_signed_urls": {
+          "description": "Get related item attachments signed urls (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_related_items_by_entity_type": {
+          "description": "List host entity type related items (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_related_items_by_related_entity": {
+          "description": "List related entity related items (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_related_items_by_related_entity_type": {
+          "description": "List related entity type related items (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_related_items_for_entity": {
+          "description": "List host entity related items by scope (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_software_license": {
+          "description": "Get Software License (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_software_license_assignments": {
+          "description": "Get Software License Assignments (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_software_licenses": {
+          "description": "Get All Software Licenses (assets, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "merge_asset_tags": {
+          "description": "Merge existing tags (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "set_asset_tags": {
+          "description": "Set tags for an asset (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_asset_tag": {
+          "description": "Update an Asset Tag (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_software_license": {
+          "description": "Update a Software License (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_software_license_last_usage": {
+          "description": "Update License Assignments Last Usage (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_unmanaged_device": {
+          "description": "Update an Unmanaged Device (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "upsert_software_license": {
+          "description": "Create or Update a Software License (assets, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_backup_integrity_check_job": {
+          "description": "Create an integrity check job (backup, execute)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_backup_integrity_check_jobs": {
+          "description": "Integrity check jobs. (backup, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_backup_jobs": {
+          "description": "Backup jobs (backup, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_location_backup_usage": {
+          "description": "Organization location backup usage (backup, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_backup_usage": {
+          "description": "Organization locations backup usage (backup, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "set_device_backup_bandwidth_throttle": {
+          "description": "Sets the bandwidth throttle for a device (backup, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "activate_billing_product": {
+          "description": "Activates a product (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "approve_billing_invoices": {
+          "description": "Approves invoices (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "archive_billing_invoices": {
+          "description": "Archive invoices (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_billing_account": {
+          "description": "Creates a new account (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_billing_adhoc_ticket_products": {
+          "description": "Creates an adhoc ticket product. (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_billing_agreement": {
+          "description": "Creates an agreement. (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_billing_catalog_ticket_products": {
+          "description": "Creates a catalog ticket product. (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_billing_invoice": {
+          "description": "Creates an invoice (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_billing_product": {
+          "description": "Creates a product (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "deactivate_billing_agreement": {
+          "description": "Deactivate agreement (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "deactivate_billing_product": {
+          "description": "Deactivates a product (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_billing_account": {
+          "description": "Deletes an account (billing, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "export_billing_invoices": {
+          "description": "Export invoices (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_billing_account": {
+          "description": "Get specific account (billing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_billing_accounts": {
+          "description": "Get all accounts (billing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_billing_agreement": {
+          "description": "Retrieves an agreement given its ID. (billing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_billing_agreements": {
+          "description": "Retrieves an agreement list. (billing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_billing_invoice": {
+          "description": "Get invoice by ID (billing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_billing_invoices": {
+          "description": "Get all invoices (billing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_billing_product": {
+          "description": "Get product by ID (billing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_billing_products": {
+          "description": "Get all products (billing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_billing_ticket_products": {
+          "description": "Get all products related to a ticket (billing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "remove_billing_ticket_products": {
+          "description": "Removes a list of ticket products from a ticket (billing, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "unarchive_billing_invoices": {
+          "description": "Unarchive invoices (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_billing_account": {
+          "description": "Updates an account (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_billing_agreement": {
+          "description": "Updates an agreement. (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_billing_invoice": {
+          "description": "Updates an invoice (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_billing_invoice_note": {
+          "description": "Update invoice note (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_billing_product": {
+          "description": "Updates a product (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_billing_ticket_products": {
+          "description": "Updates a ticket product. (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_billing_ticket_time_entry": {
+          "description": "Updates PSA properties of a ticket time entry (billing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "bulk_create_custom_field_definitions": {
+          "description": "Bulk create custom fields (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "bulk_delete_custom_field_definitions": {
+          "description": "Bulk delete custom fields (custom-fields, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "bulk_update_custom_field_definitions": {
+          "description": "Bulk update custom fields (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_custom_field_definition": {
+          "description": "Create a new custom field (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_custom_tab": {
+          "description": "Create a new Custom Tab (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_custom_field_definition": {
+          "description": "Delete custom field by field name (custom-fields, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_custom_tab": {
+          "description": "Delete a Custom Tab (custom-fields, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_custom_field_definition": {
+          "description": "Get custom field by field name (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_custom_field_definitions": {
+          "description": "Get custom fields with pagination (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_custom_field_signed_urls": {
+          "description": "Get custom field signed urls (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_custom_tab": {
+          "description": "Retrieve a Custom Tab (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_custom_tab_for_end_user": {
+          "description": "Retrieve the requested tab along with any extensions for end-user tabs (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_custom_tab_for_organization": {
+          "description": "Retrieve the requested tab along with any extensions for organization and location tabs (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_custom_tab_for_role": {
+          "description": "Retrieve the requested tab along with any extensions based on the supplied roleId (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_custom_field_definitions": {
+          "description": "Device Custom Fields (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_custom_fields": {
+          "description": "Device custom fields (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_end_user_custom_fields": {
+          "description": "End user custom fields (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_end_user_custom_tabs": {
+          "description": "Retrieve all of the custom tabs available to end user views (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_global_custom_fields": {
+          "description": "Global custom fields (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_global_custom_tabs": {
+          "description": "Retrieve all of the custom tabs available for global scope (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_location_custom_fields": {
+          "description": "Location custom fields (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_custom_fields": {
+          "description": "Organization custom fields (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_custom_tabs": {
+          "description": "Retrieve all of the custom tabs available to organizations and locations (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_role_custom_tabs": {
+          "description": "Retrieve all of the custom tabs that would appear for the given role (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_custom_fields": {
+          "description": "Custom fields report (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_custom_fields_detailed": {
+          "description": "Custom fields detailed report (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_scoped_custom_fields": {
+          "description": "Scoped custom fields report (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_scoped_custom_fields_detailed": {
+          "description": "Scoped custom fields detailed report (custom-fields, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "rename_custom_tab": {
+          "description": "Rename a Custom Tab (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_custom_field_definition": {
+          "description": "Update custom field by field name (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_custom_tab": {
+          "description": "Update a Custom Tab (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_device_custom_fields": {
+          "description": "Update Field Values (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_end_user_custom_fields": {
+          "description": "Update Field Values (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_end_user_custom_tabs_order": {
+          "description": "Update the order of custom tabs for end-user tabs (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_global_custom_fields": {
+          "description": "Update global custom field values (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_global_custom_tabs_order": {
+          "description": "Update the order of custom tabs for global scope (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_location_custom_fields": {
+          "description": "Update Field Values (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_organization_custom_fields": {
+          "description": "Update Field Values (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_organization_custom_tabs_order": {
+          "description": "Update the order of custom tabs for organizations and locations (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_role_custom_tab_visibility": {
+          "description": "Set the tab visibility of the specified tab (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_role_custom_tabs_order": {
+          "description": "Update the order of custom tabs for a specific role (custom-fields, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "apply_device_os_patches": {
+          "description": "Run OS patch apply (devices, execute)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "apply_device_software_patches": {
+          "description": "Run Software patch apply (devices, execute)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "approve_or_reject_devices": {
+          "description": "Approve/Reject devices (devices, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "cancel_device_maintenance": {
+          "description": "Cancel maintenance (devices, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "configure_device_windows_service": {
+          "description": "Modify Windows Service configuration (devices, execute)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "control_device_windows_service": {
+          "description": "Windows service control (devices, execute)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "decommission_device": {
+          "description": "Decommission device (devices, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device": {
+          "description": "Device details (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_active_jobs": {
+          "description": "Device currently running (active) jobs (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_activities": {
+          "description": "Device activities (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_alerts": {
+          "description": "Device alerts (triggered conditions) (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_dashboard_url": {
+          "description": "Device link (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_disk_drives": {
+          "description": "Device disk drives (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_geolocation_history": {
+          "description": "Device geolocation history (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_group_members": {
+          "description": "Group members (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_groups": {
+          "description": "List groups (saved searches) (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_last_logged_on_user": {
+          "description": "Last logged-on user information (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_network_interfaces": {
+          "description": "Device network interfaces (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_os_patch_installs": {
+          "description": "OS Patch installation report for device (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_os_patches": {
+          "description": "OS Patches (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_policy_overrides": {
+          "description": "Get summary of device policy overrides (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_processors": {
+          "description": "Device processors (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_software": {
+          "description": "Device software inventory (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_software_patch_installs": {
+          "description": "Software Patch history for device (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_software_patches": {
+          "description": "Pending, Failed and Rejected Software patches for device (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_volumes": {
+          "description": "Device storage volumes (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_windows_services": {
+          "description": "Windows services (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_devices": {
+          "description": "List devices (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_devices_detailed": {
+          "description": "List devices (detailed) (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "reboot_device": {
+          "description": "Reboot device (devices, execute)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "remove_device_owner": {
+          "description": "Remove device owner (devices, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "reset_device_policy_overrides": {
+          "description": "Reset device policy overrides (devices, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "scan_device_os_patches": {
+          "description": "Run OS patch scan (devices, execute)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "scan_device_software_patches": {
+          "description": "Run Software patch scan (devices, execute)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "schedule_device_maintenance": {
+          "description": "Schedule maintenance (devices, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "search_devices": {
+          "description": "Find devices (devices, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "set_device_owner": {
+          "description": "Set device owner (devices, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_device": {
+          "description": "Update device information (devices, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "archive_checklist_template": {
+          "description": "Archive a checklist template (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "archive_document_template": {
+          "description": "Archive a document template (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "archive_document_templates": {
+          "description": "Archive multiple document templates (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "archive_organization_checklists": {
+          "description": "Archive organization checklists (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "archive_organization_document": {
+          "description": "Archive an organization document (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "archive_organization_documents": {
+          "description": "Archives organization documents (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_checklist_templates": {
+          "description": "Create checklist templates (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_document_template": {
+          "description": "Create document template (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_organization_checklists": {
+          "description": "Create organization checklists (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_organization_checklists_from_templates": {
+          "description": "Create organization checklists from templates (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_organization_document": {
+          "description": "Create organization document (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_organization_documents": {
+          "description": "Create organization documents (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_checklist_template": {
+          "description": "Delete a checklist template (documentation, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_checklist_templates": {
+          "description": "Delete checklist templates (documentation, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_document_template": {
+          "description": "Delete a document template (documentation, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_organization_checklist": {
+          "description": "Delete an organization checklist (documentation, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_organization_checklists": {
+          "description": "Delete organization checklists (documentation, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_organization_document": {
+          "description": "Delete an archived organization document (documentation, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_all_organization_documents": {
+          "description": "List all organization documents with field values (documentation, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_checklist_templates": {
+          "description": "List checklist templates (documentation, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_document_template": {
+          "description": "Get document template (documentation, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_document_templates": {
+          "description": "List document templates with fields (documentation, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_checklist": {
+          "description": "Get client checklist (documentation, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_checklist_signed_urls": {
+          "description": "Get organization checklist signed urls (documentation, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_checklists": {
+          "description": "List client checklists (documentation, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_document_signed_urls": {
+          "description": "Get organization document signed urls (documentation, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_documents": {
+          "description": "List organization documents with field values (documentation, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "promote_organization_checklists": {
+          "description": "Promote organization checklists (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "promote_organization_checklists_with_name": {
+          "description": "Promote organization checklists (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "restore_checklist_template": {
+          "description": "Restore a checklist template (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "restore_document_template": {
+          "description": "Restore a document template (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "restore_document_templates": {
+          "description": "Restore a document template (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "restore_organization_checklists": {
+          "description": "Restore organization checklists (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "restore_organization_document": {
+          "description": "Restore an organization document (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "restore_organization_documents": {
+          "description": "Restore multiple multi page organization documents (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_checklist_templates": {
+          "description": "Update checklist templates (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_document_template": {
+          "description": "Update document template (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_organization_checklists": {
+          "description": "Update organization checklists (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_organization_document": {
+          "description": "Update organization document (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_organization_documents": {
+          "description": "Update organization documents (documentation, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "archive_knowledge_base_articles": {
+          "description": "Archive knowledge base articles (knowledge-base, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "archive_knowledge_base_folders": {
+          "description": "Archive knowledge base folders (knowledge-base, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_knowledge_base_articles": {
+          "description": "Create knowledge base articles (knowledge-base, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_knowledge_base_articles": {
+          "description": "Delete knowledge base articles (knowledge-base, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_knowledge_base_folders": {
+          "description": "Delete knowledge base folders (knowledge-base, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "download_knowledge_base_article": {
+          "description": "Download knowledge base article (knowledge-base, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_global_knowledge_base_article": {
+          "description": "Get global knowledge base article (knowledge-base, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_global_knowledge_base_articles": {
+          "description": "Lists global knowledge base articles (knowledge-base, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_knowledge_base_article": {
+          "description": "Get knowledge base article (knowledge-base, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_knowledge_base_article_signed_urls": {
+          "description": "Get knowledge base article signed urls (knowledge-base, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_knowledge_base_folder": {
+          "description": "Returns knowledge base folder (knowledge-base, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_knowledge_base_folder_by_path": {
+          "description": "Returns knowledge base folder (knowledge-base, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_knowledge_base_articles": {
+          "description": "Lists organization knowledge base articles (knowledge-base, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "move_knowledge_base_items": {
+          "description": "Move knowledge base items (knowledge-base, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "restore_knowledge_base_articles": {
+          "description": "Restore archive knowledge base articles (knowledge-base, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "restore_knowledge_base_folders": {
+          "description": "Restore archived knowledge base folders (knowledge-base, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_knowledge_base_articles": {
+          "description": "Update knowledge base articles (knowledge-base, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "upload_knowledge_base_articles": {
+          "description": "Upload knowledge base articles (knowledge-base, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "upload_temp_attachments": {
+          "description": "Upload temporary attachments (knowledge-base, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_organization": {
+          "description": "Create new organization (organizations, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_organization_location": {
+          "description": "Add new location to organization (organizations, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "generate_installer": {
+          "description": "Generate installer (organizations, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_location_installer": {
+          "description": "Generate installer (organizations, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_locations": {
+          "description": "List locations (organizations, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization": {
+          "description": "Organization information (organizations, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_devices": {
+          "description": "Organization devices (organizations, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_locations": {
+          "description": "Organization locations (organizations, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organizations": {
+          "description": "List organizations (organizations, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organizations_detailed": {
+          "description": "List organizations (Detailed) (organizations, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_organization": {
+          "description": "Update organization (organizations, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_organization_location": {
+          "description": "Update location (organizations, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_organization_policy_mappings": {
+          "description": "Change organization policy mappings (organizations, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_custom_fields_policy_condition": {
+          "description": "Create custom fields policy condition (policies, execute)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_node_roles": {
+          "description": "Create node roles (policies, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_policy": {
+          "description": "Creates new Policy (policies, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_windows_event_policy_condition": {
+          "description": "Create windows event condition (policies, execute)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_node_roles": {
+          "description": "Delete node roles (policies, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_policy_condition": {
+          "description": "Delete policy condition (policies, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_custom_fields_policy_condition": {
+          "description": "Get custom fields policy condition (policies, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_custom_fields_policy_conditions": {
+          "description": "Get custom fields policy conditions (policies, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_roles": {
+          "description": "List device roles (policies, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_node_roles": {
+          "description": "Get all node roles (policies, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_policies": {
+          "description": "List policies (policies, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_windows_event_policy_condition": {
+          "description": "Get windows event condition (policies, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_windows_event_policy_conditions": {
+          "description": "Get windows event conditions (policies, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_node_roles": {
+          "description": "Update node roles (policies, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_antivirus_status": {
+          "description": "Antivirus status report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_antivirus_threats": {
+          "description": "Antivirus threats report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_backup_usage": {
+          "description": "Device backup usage (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_computer_systems": {
+          "description": "Computer systems report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_device_health": {
+          "description": "Device health report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_disks": {
+          "description": "Disk drives report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_logged_on_users": {
+          "description": "Last logged-on user report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_network_interfaces": {
+          "description": "List Network Interfaces (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_operating_systems": {
+          "description": "Operating systems report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_os_patch_installs": {
+          "description": "OS Patch installation report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_os_patches": {
+          "description": "Pending, Failed and Rejected OS patches report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_policy_overrides": {
+          "description": "Get summary of device policy overrides (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_processors": {
+          "description": "Processor report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_raid_controllers": {
+          "description": "RAID controller report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_raid_drives": {
+          "description": "RAID drive report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_software": {
+          "description": "Software inventory (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_software_patch_installs": {
+          "description": "Software Patch history report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_software_patches": {
+          "description": "Pending, Failed and Rejected Software patches report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_volumes": {
+          "description": "Disk volumes report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "query_windows_services": {
+          "description": "Windows services report (queries, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_automation_scripts": {
+          "description": "List all available automation scripts (scripting, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_device_scripting_options": {
+          "description": "Device scripting options (scripting, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "run_device_script": {
+          "description": "Run script or built-in action (scripting, execute)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_enabled_notification_channels": {
+          "description": "List enabled notification channels (system, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_notification_channels": {
+          "description": "List notification channels (system, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_software_products": {
+          "description": "List supported 3rd party software (system, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_ticket": {
+          "description": "Create ticket (ticketing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_ticket_comment": {
+          "description": "Add comment to ticket (ticketing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_ticket": {
+          "description": "Ticket (ticketing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_ticket_attributes": {
+          "description": "List ticket attributes (ticketing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_ticket_board_tickets": {
+          "description": "List of tickets for board (ticketing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_ticket_boards": {
+          "description": "List boards (ticketing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_ticket_form": {
+          "description": "Ticket form (ticketing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_ticket_forms": {
+          "description": "List ticket forms (ticketing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_ticket_log_entries": {
+          "description": "List ticket log entries (ticketing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_ticket_statuses": {
+          "description": "Get list of ticket status (ticketing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_ticketing_contacts": {
+          "description": "List contacts (ticketing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_ticketing_users_and_contacts": {
+          "description": "List of users by user type (ticketing, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_ticket": {
+          "description": "Update ticket (ticketing, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "add_user_role_members": {
+          "description": "Add user role members (users, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_contact": {
+          "description": "Create a contact (users, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_end_user": {
+          "description": "Create end user (users, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "create_technician": {
+          "description": "Create a technician (users, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_contact": {
+          "description": "Delete a contact (users, delete)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_end_user": {
+          "description": "Delete end user (users, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "delete_technician": {
+          "description": "Delete a technician (users, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_contact": {
+          "description": "Contact details (users, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_contacts": {
+          "description": "Contact list (users, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_end_user": {
+          "description": "End user details (users, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_end_users": {
+          "description": "End user list (users, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_organization_end_users": {
+          "description": "List users (users, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_technician": {
+          "description": "Technician details (users, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_technicians": {
+          "description": "Technicians list (users, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_user_roles": {
+          "description": "Get user roles (users, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_users": {
+          "description": "List users (users, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "remove_user_role_members": {
+          "description": "Remove users from user role (users, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "set_user_role_organization_permissions": {
+          "description": "Set organization access permissions for a role (users, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_contact": {
+          "description": "Update a contact (users, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_end_user": {
+          "description": "Update a specific end user (users, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_end_user_device_access": {
+          "description": "Update device access for end user (users, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "update_technician": {
+          "description": "Update a technician (users, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_vulnerability_scan_group": {
+          "description": "Fetch Scan Group (vulnerability, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "get_vulnerability_scan_groups": {
+          "description": "Fetch all Scan Groups (vulnerability, read)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "upload_vulnerability_scan_csv": {
+          "description": "Upload CSV (vulnerability, write)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "configure_webhook": {
+          "description": "Update API Webhook configuration (webhooks, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        },
+        "disable_webhook": {
+          "description": "Remove Webhook API channel (webhooks, admin)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/toolRule"
+            }
+          ]
+        }
+      }
+    },
+    "exposeSecureFieldValues": {
+      "type": "boolean",
+      "default": false,
+      "description": "Let custom field tools return secure values (showSecureValues). Leave false unless you need it."
+    }
+  }
+}
