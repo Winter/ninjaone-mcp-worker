@@ -13,7 +13,6 @@ export interface Env {
   NINJAONE_CLIENT_SECRET?: string;
   NINJAONE_SCOPES?: string;
   NINJAONE_ALLOW_CUSTOM_HOST?: string | boolean;
-  MCP_ACCESS_KEY?: string;
   READ_ONLY?: string | boolean;
   MAX_RESPONSE_CHARS?: string | number;
   TOOL_MODE?: string;
@@ -25,8 +24,8 @@ export interface Config {
   baseUrl: string;
   clientId: string;
   clientSecret: string;
-  scopes: string;
-  accessKey: string;
+  /** NINJAONE_SCOPES, when set. Otherwise each sign-in asks NinjaOne for what its access classes need. */
+  scopes?: string;
   maxResponseChars: number;
   /** compact: three tools (find, describe, call). full: every enabled tool listed individually. */
   toolMode: 'compact' | 'full';
@@ -35,11 +34,10 @@ export interface Config {
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
-export const MIN_ACCESS_KEY_LENGTH = 32;
 const DEFAULT_MAX_RESPONSE_CHARS = 100_000;
 
-// Hosts NinjaOne serves its API from. A branded portal address needs
-// NINJAONE_ALLOW_CUSTOM_HOST=true, so a typo can't send the client secret elsewhere.
+// Hosts NinjaOne serves its API from. A branded portal address needs NINJAONE_ALLOW_CUSTOM_HOST=true,
+// so a typo can't send technicians, their tokens or the client secret elsewhere.
 const NINJAONE_HOST_SUFFIXES = ['.ninjarmm.com', '.ninjaone.com', '.rmmservice.com', '.rmmservice.eu', '.rmmservice.ca', '.rmmservice.com.au'];
 
 const PLACEHOLDER = /^(change[-_ ]?me|your[-_ ]|<|replace|example|xxx)/i;
@@ -97,16 +95,6 @@ export function loadConfig(env: Env): ConfigResult {
 
   const clientId = secret(env.NINJAONE_CLIENT_ID, 'NINJAONE_CLIENT_ID', problems);
   const clientSecret = secret(env.NINJAONE_CLIENT_SECRET, 'NINJAONE_CLIENT_SECRET', problems);
-  const accessKey = secret(env.MCP_ACCESS_KEY, 'MCP_ACCESS_KEY', problems);
-  if (accessKey && !PLACEHOLDER.test(accessKey)) {
-    if (accessKey.length < MIN_ACCESS_KEY_LENGTH) {
-      problems.push(`MCP_ACCESS_KEY must be at least ${MIN_ACCESS_KEY_LENGTH} characters; generate one with "openssl rand -hex 32"`);
-    } else if (/[\s:]/.test(accessKey)) {
-      problems.push('MCP_ACCESS_KEY must not contain spaces or colons; generate one with "openssl rand -hex 32"');
-    } else if (new Set(accessKey).size < 8) {
-      problems.push('MCP_ACCESS_KEY is too repetitive to be a secret; generate one with "openssl rand -hex 32"');
-    }
-  }
   if (!env.OAUTH_KV) problems.push('the OAUTH_KV KV namespace binding is missing (see wrangler.jsonc)');
 
   const readOnly = parseFlag(env.READ_ONLY, 'READ_ONLY', problems);
@@ -133,17 +121,15 @@ export function loadConfig(env: Env): ConfigResult {
     problems.push(...error.problems.map((problem) => `permissions.json: ${problem}`));
   }
 
-  let scopes = typeof env.NINJAONE_SCOPES === 'string' ? env.NINJAONE_SCOPES.trim().split(/[\s,]+/).filter(Boolean).join(' ') : '';
-  if (scopes && !/^[a-z]+( [a-z]+)*$/.test(scopes)) {
+  const rawScopes = typeof env.NINJAONE_SCOPES === 'string' ? env.NINJAONE_SCOPES.trim().split(/[\s,]+/).filter(Boolean) : [];
+  if (rawScopes.some((scope) => !/^[a-z_]+$/.test(scope))) {
     problems.push('NINJAONE_SCOPES must be a space-separated list such as "monitoring management"');
   }
-  if (!scopes && permissions) {
-    // Only ask NinjaOne for the right to change things when a tool that changes things is on.
-    scopes = permissions.accessInUse.some((access) => access !== 'read') ? 'monitoring management' : 'monitoring';
-  }
+  // offline_access is always asked for (it is what keeps a technician signed in), so it is not part of the setting.
+  const scopes = rawScopes.filter((scope) => scope !== 'offline_access').join(' ') || undefined;
 
   if (problems.length || !permissions) return { ok: false, problems };
-  return { ok: true, config: { baseUrl, clientId, clientSecret, scopes, accessKey, maxResponseChars, toolMode, permissions } };
+  return { ok: true, config: { baseUrl, clientId, clientSecret, scopes, maxResponseChars, toolMode, permissions } };
 }
 
 // Settings cannot change within an isolate's lifetime, so they are parsed once per `env` object.

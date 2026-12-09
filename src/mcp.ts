@@ -6,7 +6,7 @@
 import { createMcpHandler, Server, type AuthInfo, type CallToolResult, type McpHttpHandler } from '@modelcontextprotocol/server';
 import { catalog } from './catalog.ts';
 import type { Config } from './config.ts';
-import { ArgumentError, callNinjaOne, UpstreamError } from './ninjaone.ts';
+import { ArgumentError, callNinjaOne, UpstreamError, type NinjaSession } from './ninjaone.ts';
 import { applyArgumentRules, isCallable, type ResolvedTool } from './permissions.ts';
 import { searchTools } from './search.ts';
 import { toolDefinitions, type ToolDefinition } from './tools.ts';
@@ -19,8 +19,12 @@ const PERMISSIONS_TOOL = 'ninjaone_permissions';
 /** Who is calling and what they were granted. Set by the auth layer, never by the request body. */
 export interface Grant {
   access: Access[];
-  via: 'oauth' | 'access-key';
+  /** Name of the MCP client that signed in. */
   client: string;
+  /** Label of the sign-in, for the audit trail. */
+  signIn: string;
+  /** The technician's own NinjaOne token, which every call is made with. Never logged. */
+  ninja: NinjaSession;
 }
 
 export function grantToAuthInfo(grant: Grant): AuthInfo {
@@ -29,9 +33,17 @@ export function grantToAuthInfo(grant: Grant): AuthInfo {
 
 function grantFrom(authInfo: AuthInfo | undefined): Grant {
   const candidate = authInfo?.extra?.grant as Partial<Grant> | undefined;
-  const access = Array.isArray(candidate?.access) ? ACCESS_CLASSES.filter((entry) => candidate.access!.includes(entry)) : [];
-  // No recognisable grant means no access at all.
-  return { access, via: candidate?.via === 'oauth' ? 'oauth' : 'access-key', client: typeof candidate?.client === 'string' ? candidate.client : 'unknown' };
+  const ninja = candidate?.ninja;
+  // No recognisable grant means no access at all, and no token to call NinjaOne with.
+  if (!candidate || !Array.isArray(candidate.access) || typeof ninja?.accessToken !== 'string' || !ninja.accessToken) {
+    return { access: [], client: 'unknown', signIn: 'unknown', ninja: { accessToken: '', scope: '' } };
+  }
+  return {
+    access: ACCESS_CLASSES.filter((entry) => candidate.access!.includes(entry)),
+    client: typeof candidate.client === 'string' ? candidate.client : 'unknown',
+    signIn: typeof candidate.signIn === 'string' ? candidate.signIn : 'unknown',
+    ninja: { accessToken: ninja.accessToken, scope: typeof ninja.scope === 'string' ? ninja.scope : '' },
+  };
 }
 
 const PERMISSIONS_DEFINITION: ToolDefinition = {
@@ -132,7 +144,8 @@ function describePermissions(config: Config, grant: Grant, includeDisabled: bool
   const entries = [...config.permissions.tools.values()];
   const callable = entries.filter((entry) => isCallable(entry, grant.access));
   const lines = [
-    `Connection: ${grant.via === 'oauth' ? `signed-in client "${grant.client}"` : 'access key'}`,
+    `Connection: signed-in client "${grant.client}"`,
+    'NinjaOne account: calls run as the technician who signed in, so their NinjaOne role also limits what each tool can see and do',
     `Access classes granted to this connection: ${grant.access.join(', ') || 'none'}`,
     `Access classes the server allows at all: ${config.permissions.accessInUse.join(', ') || 'none'}`,
     `READ_ONLY switch: ${config.permissions.readOnly ? 'on' : 'off'}`,
@@ -180,8 +193,9 @@ function overview(config: Config, grant: Grant): string {
   const entries = [...config.permissions.tools.values()];
   const callable = entries.filter((entry) => isCallable(entry, grant.access));
   const lines = [
-    `Connection: ${grant.via === 'oauth' ? `signed-in client "${grant.client}"` : 'access key'}; access granted: ${grant.access.join(', ') || 'none'}.`,
+    `Connection: signed-in client "${grant.client}"; access granted: ${grant.access.join(', ') || 'none'}.`,
     `${callable.length} of ${entries.length} NinjaOne tools are available to this connection${config.permissions.readOnly ? ' (the server is in read-only mode)' : ''}.`,
+    'Calls run as the technician who signed in: their NinjaOne role also limits what each tool returns.',
     '',
     'Categories (search one with {"category": "<name>"}):',
   ];
@@ -266,13 +280,13 @@ function describeTool(config: Config, grant: Grant, args: Record<string, unknown
 }
 
 function audit(record: Record<string, unknown>): void {
-  // One structured line per call, visible in Workers Logs. Arguments and results are never logged.
+  // One structured line per call, visible in Workers Logs. Arguments, results and tokens are never logged.
   console.log(JSON.stringify({ event: 'tool_call', ...record }));
 }
 
 export async function callTool(config: Config, grant: Grant, name: string, rawArgs: unknown): Promise<CallToolResult> {
   const started = Date.now();
-  const base = { tool: name, via: grant.via, client: grant.client };
+  const base = { tool: name, client: grant.client, signIn: grant.signIn };
   const args = rawArgs === undefined || rawArgs === null ? {} : rawArgs;
   if (typeof args !== 'object' || Array.isArray(args)) return text('Tool arguments must be an object.', true);
 
@@ -315,7 +329,7 @@ export async function callTool(config: Config, grant: Grant, name: string, rawAr
   }
 
   try {
-    const result = await callNinjaOne(config, tool, ruled.args);
+    const result = await callNinjaOne(config, tool, ruled.args, grant.ninja);
     audit({ ...base, access: tool.access, outcome: result.ok ? 'ok' : 'upstream_error', status: result.status, ms: Date.now() - started });
     if (result.blob) {
       return {

@@ -1,4 +1,5 @@
 # Secrets. Copy to .dev.vars for local development; the Deploy to Cloudflare button asks for these.
+# They belong to a NinjaOne API application with the Web platform, the Authorization Code and
+# Refresh Token grants, and this server's /callback address as a redirect URI.
 NINJAONE_CLIENT_ID=your-ninjaone-client-id
 NINJAONE_CLIENT_SECRET=your-ninjaone-client-secret
-MCP_ACCESS_KEY=change-me-to-the-output-of-openssl-rand-hex-32

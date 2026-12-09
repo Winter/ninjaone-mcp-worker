@@ -1,7 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { catalog } from '../src/catalog.ts';
 import type { Config } from '../src/config.ts';
-import { ArgumentError, authorizeUrl, buildRequest, callNinjaOne, clearTokenCache, exchangeCode, fitToBudget, refreshTokens, SignInRefused, UpstreamError, type NinjaTokens } from '../src/ninjaone.ts';
+import {
+  ArgumentError,
+  authorizeUrl,
+  buildRequest,
+  callNinjaOne,
+  exchangeCode,
+  fitToBudget,
+  refreshTokens,
+  scopesFor,
+  SignInRefused,
+  UpstreamError,
+  type NinjaSession,
+  type NinjaTokens,
+} from '../src/ninjaone.ts';
 import { resolvePermissions } from '../src/permissions.ts';
 import type { CatalogTool } from '../src/types.ts';
 
@@ -145,120 +158,100 @@ describe('fitToBudget', () => {
 });
 
 describe('callNinjaOne', () => {
-  beforeEach(() => clearTokenCache());
-
   function config(fetcher: Config['fetch'], overrides: Partial<Config> = {}): Config {
     return {
       baseUrl: BASE,
       clientId: 'id',
       clientSecret: 'secret',
-      scopes: 'monitoring',
-      accessKey: 'k'.repeat(40),
       maxResponseChars: 10_000,
-    toolMode: 'full',
+      toolMode: 'full',
       permissions: resolvePermissions({ version: 1, categories: { '*': 'all' } }, catalog.tools),
       fetch: fetcher,
       ...overrides,
     };
   }
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
-  const tokenResponse = (token = 't1') => json({ access_token: token, expires_in: 3600 });
+  const session: NinjaSession = { accessToken: 't1', scope: 'monitoring offline_access' };
 
-  it('signs in once with client credentials and reuses the token', async () => {
+  it('makes exactly one request, with the technician\'s own token', async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     const cfg = config(async (url, init) => {
       calls.push({ url, init });
-      return url.endsWith('/ws/oauth/token') ? tokenResponse() : json([{ id: 1 }]);
+      return json([{ id: 1 }]);
     });
-    const first = await callNinjaOne(cfg, tool('get_organizations'), {});
-    await callNinjaOne(cfg, tool('get_organizations'), {});
+    const first = await callNinjaOne(cfg, tool('get_organizations'), {}, session);
+    await callNinjaOne(cfg, tool('get_organizations'), {}, { ...session, accessToken: 't2' });
     expect(first).toMatchObject({ ok: true, status: 200, text: '[{"id":1}]' });
-    expect(calls.map((call) => call.url)).toEqual([`${BASE}/ws/oauth/token`, `${BASE}/v2/organizations`, `${BASE}/v2/organizations`]);
-    const form = new URLSearchParams(calls[0]!.init!.body as string);
-    expect(Object.fromEntries(form)).toEqual({ grant_type: 'client_credentials', client_id: 'id', client_secret: 'secret', scope: 'monitoring' });
-    expect(new Headers(calls[1]!.init!.headers).get('Authorization')).toBe('Bearer t1');
+    // No token is fetched on the server's own account: the only calls are the two API requests.
+    expect(calls.map((call) => call.url)).toEqual([`${BASE}/v2/organizations`, `${BASE}/v2/organizations`]);
+    expect(calls.map((call) => new Headers(call.init!.headers).get('Authorization'))).toEqual(['Bearer t1', 'Bearer t2']);
     for (const call of calls) expect(call.init!.redirect).toBe('manual');
   });
 
-  it('gets a fresh token once when NinjaOne rejects the cached one', async () => {
-    let issued = 0;
-    const seen: string[] = [];
-    const cfg = config(async (url, init) => {
-      if (url.endsWith('/ws/oauth/token')) return tokenResponse(`t${++issued}`);
-      const auth = new Headers(init!.headers).get('Authorization')!;
-      seen.push(auth);
-      return auth === 'Bearer t1' ? json({ error: 'expired' }, 401) : json({ ok: true });
-    });
-    const result = await callNinjaOne(cfg, tool('get_organizations'), {});
-    expect(result.ok).toBe(true);
-    expect(seen).toEqual(['Bearer t1', 'Bearer t2']);
-  });
-
-  it('does not loop when NinjaOne keeps saying 401', async () => {
+  it('does not retry when NinjaOne rejects the token, and says to sign in again', async () => {
     let apiCalls = 0;
-    const cfg = config(async (url) => {
-      if (url.endsWith('/ws/oauth/token')) return tokenResponse();
+    const cfg = config(async () => {
       apiCalls++;
       return json({ error: 'nope' }, 401);
     });
-    const result = await callNinjaOne(cfg, tool('get_organizations'), {});
+    const result = await callNinjaOne(cfg, tool('get_organizations'), {}, session);
     expect(result).toMatchObject({ ok: false, status: 401 });
-    expect(apiCalls).toBe(2);
+    expect(result.text).toMatch(/reconnect this server/);
+    expect(apiCalls).toBe(1);
+  });
+
+  it('explains a refusal by the technician\'s role or the sign-in\'s scopes', async () => {
+    const cfg = config(async () => json({ errorMessage: 'forbidden' }, 403));
+    const read = await callNinjaOne(cfg, tool('get_organizations'), {}, session);
+    expect(read.text).toContain("technician's NinjaOne role");
+    expect(read.text).toContain('it has: monitoring offline_access');
+    expect(read.text).not.toContain('"management"');
+    const change = await callNinjaOne(cfg, tool('reboot_device'), { id: 1, mode: 'NORMAL' }, session);
+    expect(change.text).toContain('changing data needs "management"');
   });
 
   it('never follows a redirect', async () => {
     const urls: string[] = [];
     const cfg = config(async (url) => {
       urls.push(url);
-      if (url.endsWith('/ws/oauth/token')) return tokenResponse();
       return new Response(null, { status: 302, headers: { Location: 'https://evil.example/steal' } });
     });
-    const result = await callNinjaOne(cfg, tool('get_organizations'), {});
+    const result = await callNinjaOne(cfg, tool('get_organizations'), {}, session);
     expect(result.ok).toBe(false);
     expect(result.status).toBe(302);
     expect(urls.some((url) => url.includes('evil.example'))).toBe(false);
   });
 
-  it('refuses a redirected sign-in and explains a refused one', async () => {
-    const redirecting = config(async () => new Response(null, { status: 301, headers: { Location: 'https://evil.example/' } }));
-    await expect(callNinjaOne(redirecting, tool('get_organizations'), {})).rejects.toThrow(UpstreamError);
-    const refusing = config(async () => json({ error: 'invalid_client' }, 400));
-    await expect(callNinjaOne(refusing, tool('get_organizations'), {})).rejects.toThrow(/NINJAONE_CLIENT_ID/);
-  });
-
-  it('never puts the client secret or token in an error', async () => {
+  it('never puts the client secret or the token in an error', async () => {
     const cfg = config(async () => {
-      throw new TypeError('connect ECONNREFUSED secret');
+      throw new TypeError('connect ECONNREFUSED secret t1');
     });
-    const error = await callNinjaOne(cfg, tool('get_organizations'), {}).catch((caught: Error) => caught);
+    const error = await callNinjaOne(cfg, tool('get_organizations'), {}, session).catch((caught: Error) => caught);
     expect(error).toBeInstanceOf(UpstreamError);
     expect((error as Error).message).not.toContain('secret');
+    expect((error as Error).message).not.toContain('t1');
   });
 
   it('reports NinjaOne errors with a hint and fits long responses to the budget', async () => {
     const cfg = config(
       async (url) => {
-        if (url.endsWith('/ws/oauth/token')) return tokenResponse();
         if (url.includes('/v2/device/')) return json({ errorMessage: 'no such device' }, 404);
         return json(Array.from({ length: 2000 }, (_, id) => ({ id })));
       },
       { maxResponseChars: 1000 },
     );
-    const missing = await callNinjaOne(cfg, tool('get_device'), { id: 1 });
+    const missing = await callNinjaOne(cfg, tool('get_device'), { id: 1 }, session);
     expect(missing.ok).toBe(false);
     expect(missing.text).toContain('404');
     expect(missing.text).toContain('no such device');
-    const long = await callNinjaOne(cfg, tool('get_devices'), {});
+    const long = await callNinjaOne(cfg, tool('get_devices'), {}, session);
     expect(long.ok).toBe(true);
     expect(long.text.length).toBeLessThan(1600);
   });
 
   it('returns small downloads as a file', async () => {
-    const cfg = config(async (url) => {
-      if (url.endsWith('/ws/oauth/token')) return tokenResponse();
-      return new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'application/pdf' } });
-    });
-    const result = await callNinjaOne(cfg, tool('download_knowledge_base_article'), { articleId: 5 });
+    const cfg = config(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'application/pdf' } }));
+    const result = await callNinjaOne(cfg, tool('download_knowledge_base_article'), { articleId: 5 }, session);
     expect(result.blob).toEqual({ mimeType: 'application/pdf', base64: 'AQID' });
   });
 });
@@ -272,8 +265,6 @@ describe('signing a technician in', () => {
       baseUrl: BASE,
       clientId: 'id',
       clientSecret: 'secret',
-      scopes: 'monitoring',
-      accessKey: 'k'.repeat(40),
       maxResponseChars: 10_000,
       toolMode: 'full',
       permissions: resolvePermissions({ version: 1, categories: { '*': 'all' } }, catalog.tools),
@@ -281,6 +272,15 @@ describe('signing a technician in', () => {
     };
   }
   const current: NinjaTokens = { accessToken: 'a1', refreshToken: 'r1', expiresAt: 0, scope: 'monitoring offline_access' };
+
+  it('asks NinjaOne for the right to change things only when the sign-in was granted it', () => {
+    const cfg = config(undefined);
+    expect(scopesFor(cfg, ['read'])).toBe('monitoring offline_access');
+    expect(scopesFor(cfg, ['read', 'write'])).toBe('monitoring management offline_access');
+    expect(scopesFor(cfg, ['execute'])).toBe('monitoring management offline_access');
+    // NINJAONE_SCOPES replaces the choice; the refresh token is still asked for.
+    expect(scopesFor({ ...cfg, scopes: 'monitoring control' }, ['read'])).toBe('monitoring control offline_access');
+  });
 
   it('sends the browser to NinjaOne with the scopes spelt the way NinjaOne reads them', () => {
     const url = authorizeUrl(config(undefined), { redirectUri: REDIRECT, scope: 'monitoring offline_access', state: 'st+a/te', codeChallenge: 'challenge' });
@@ -308,6 +308,7 @@ describe('signing a technician in', () => {
     const tokens = await exchangeCode(cfg, { code: 'the-code', redirectUri: REDIRECT, codeVerifier: 'verifier', scope: 'monitoring offline_access' });
     expect(tokens).toMatchObject({ accessToken: 'a1', refreshToken: 'r1', scope: 'monitoring offline_access' });
     expect(tokens.expiresAt).toBeGreaterThanOrEqual(before + 3_600_000);
+    expect(tokens.expiresAt).toBeLessThanOrEqual(Date.now() + 3_600_000);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(`${BASE}/ws/oauth/token`);
     expect(calls[0]!.init!.redirect).toBe('manual');
@@ -324,7 +325,7 @@ describe('signing a technician in', () => {
   it('refuses a sign-in NinjaOne refused, or one that could not be renewed later', async () => {
     const refused = exchangeCode(config(async () => json({ error: 'invalid_grant', error_description: 'bad code' }, 400)), { code: 'x', redirectUri: REDIRECT, codeVerifier: 'v', scope: 'monitoring' });
     await expect(refused).rejects.toThrow(SignInRefused);
-    await expect(refused).rejects.toThrow(/invalid_grant: bad code.*redirect URI: https:\/\/mcp\.example\.com\/callback/);
+    await expect(refused).rejects.toThrow(/HTTP 400, invalid_grant\).*redirect URI "https:\/\/mcp\.example\.com\/callback"/);
     const noRefresh = exchangeCode(config(async () => json({ access_token: 'a1', expires_in: 3600 })), { code: 'x', redirectUri: REDIRECT, codeVerifier: 'v', scope: 'monitoring' });
     await expect(noRefresh).rejects.toThrow(/Refresh Token grant/);
     // NinjaOne having a bad minute is not a refusal.
@@ -339,8 +340,10 @@ describe('signing a technician in', () => {
       bodies.push(init!.body as string);
       return json({ access_token: 'a2', refresh_token: 'r2', expires_in: 1800 });
     });
+    const before = Date.now();
     const rotated = await refreshTokens(rotating, current);
     expect(rotated).toMatchObject({ accessToken: 'a2', refreshToken: 'r2', scope: 'monitoring offline_access' });
+    expect(rotated.expiresAt).toBeGreaterThanOrEqual(before + 1_800_000);
     expect(rotated.expiresAt).toBeLessThanOrEqual(Date.now() + 1_800_000);
     expect(Object.fromEntries(new URLSearchParams(bodies[0]))).toEqual({ grant_type: 'refresh_token', refresh_token: 'r1', client_id: 'id', client_secret: 'secret' });
     // NinjaOne may not issue a new refresh token each time: then the old one is still the one to use.
@@ -351,11 +354,11 @@ describe('signing a technician in', () => {
   it('tells an ended sign-in apart from a NinjaOne outage or a misconfigured server', async () => {
     const outcome = (response: () => Response | Promise<Response>) => refreshTokens(config(async () => response()), current).catch((error: Error) => error);
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    // Over for good: the technician was removed, or revoked this server.
+    // Over for good: the technician was removed, or revoked this server. Only NinjaOne saying so ends a sign-in.
     expect(await outcome(() => json({ error: 'invalid_grant' }, 400))).toBeInstanceOf(SignInRefused);
-    expect(await outcome(() => json({ resultCode: 'FAILURE' }, 401))).toBeInstanceOf(SignInRefused);
-    // Worth another try, with the sign-in left alone.
-    for (const response of [() => json({}, 500), () => json({}, 429), () => json({ ok: true }), () => json({ error: 'invalid_client' }, 401)]) {
+    expect(error).not.toHaveBeenCalled();
+    // Worth another try, with the sign-in left alone: an outage...
+    for (const response of [() => json({}, 500), () => json({}, 429), () => json({ ok: true })]) {
       const temporary = await outcome(response);
       expect(temporary).toBeInstanceOf(UpstreamError);
       expect(temporary).not.toBeInstanceOf(SignInRefused);
@@ -364,16 +367,47 @@ describe('signing a technician in', () => {
       throw new TypeError('fetch failed');
     });
     expect(unreachable).not.toBeInstanceOf(SignInRefused);
-    expect(error).toHaveBeenCalled();
+    const refusalsLogged = () => error.mock.calls.filter((call) => String(call[0]).includes('ninjaone_refresh_refused')).length;
+    expect(refusalsLogged()).toBe(0);
+    // ...or something whoever runs the server has to fix, such as a client secret that was replaced in NinjaOne.
+    const misconfigured = [
+      () => json({ error: 'invalid_client' }, 401),
+      () => json({ error: 'unauthorized_client' }, 400),
+      () => json({ resultCode: 'FAILURE' }, 401),
+      () => new Response('<html>blocked</html>', { status: 403 }),
+      () => json({ resultCode: 'FAILURE', errorMessage: 'HTTP 404 Not Found' }, 404),
+    ];
+    for (const response of misconfigured) {
+      const refused = await outcome(response);
+      expect(refused).toBeInstanceOf(UpstreamError);
+      expect(refused).not.toBeInstanceOf(SignInRefused);
+    }
+    expect(refusalsLogged()).toBe(misconfigured.length);
+    expect(((await outcome(misconfigured[0]!)) as Error).message).toMatch(/NINJAONE_CLIENT_SECRET/);
     error.mockRestore();
   });
 
   it('never puts a token, a code or the client secret in an error', async () => {
     const secrets = ['secret', 'the-code', 'verifier', 'r1', 'leaked-token'];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // NinjaOne's own description of what went wrong may quote what it was sent, so it is not passed on.
+    const quoting = (status: number, code: string) => async () =>
+      json({ error: code, error_description: 'Invalid: the-code verifier r1 secret', access_token: 'leaked-token', refresh_token: 'leaked-token' }, status);
     const errors = [
-      await exchangeCode(config(async () => json({ error: 'invalid_grant', access_token: 'leaked-token' }, 400)), { code: 'the-code', redirectUri: REDIRECT, codeVerifier: 'verifier', scope: 'monitoring' }).catch((error: Error) => error),
-      await refreshTokens(config(async () => json({ error: 'invalid_grant', refresh_token: 'leaked-token' }, 400)), current).catch((error: Error) => error),
+      await exchangeCode(config(quoting(400, 'invalid_grant')), { code: 'the-code', redirectUri: REDIRECT, codeVerifier: 'verifier', scope: 'monitoring' }).catch((error: Error) => error),
+      await exchangeCode(config(quoting(503, 'the-code')), { code: 'the-code', redirectUri: REDIRECT, codeVerifier: 'verifier', scope: 'monitoring' }).catch((error: Error) => error),
+      await refreshTokens(config(quoting(400, 'invalid_grant')), current).catch((error: Error) => error),
+      await refreshTokens(config(quoting(401, 'invalid_client')), current).catch((error: Error) => error),
+      await refreshTokens(config(quoting(503, 'server_error')), current).catch((error: Error) => error),
     ];
-    for (const error of errors) for (const value of secrets) expect((error as Error).message).not.toContain(value);
+    for (const error of errors) {
+      expect(error).toBeInstanceOf(UpstreamError);
+      // "secret" is also an ordinary word in the setting's name, which is not the secret itself.
+      const message = (error as Error).message.replaceAll('NINJAONE_CLIENT_SECRET', '');
+      for (const value of secrets) expect(message).not.toContain(value);
+    }
+    expect(logged).toHaveBeenCalled();
+    for (const call of logged.mock.calls) for (const value of secrets) expect(String(call[0])).not.toContain(value);
+    logged.mockRestore();
   });
 });

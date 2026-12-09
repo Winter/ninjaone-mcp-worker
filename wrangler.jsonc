@@ -21,12 +21,12 @@
   },
 
   // Secrets (set when you deploy, never stored in this file):
-  //   NINJAONE_CLIENT_ID, NINJAONE_CLIENT_SECRET, MCP_ACCESS_KEY
+  //   NINJAONE_CLIENT_ID, NINJAONE_CLIENT_SECRET
 
-  // Holds sign-ins (hashed tokens). Created automatically on deploy.
+  // Holds sign-ins: this server's tokens as hashes, each technician's NinjaOne tokens encrypted. Created automatically on deploy.
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
 
-  // Slows down guessing at the sign-in page: 10 tries a minute per visitor.
+  // Slows down anyone hammering the sign-in pages: 10 tries a minute per visitor.
   "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
 
   // Each tool call writes one audit line (tool, client, outcome; never arguments or results).

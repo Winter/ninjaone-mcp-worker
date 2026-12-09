@@ -1,10 +1,11 @@
 /**
- * Talks to the NinjaOne Public API: gets tokens with the client credentials
- * grant, turns a tool call into exactly one HTTP request to the endpoint that
- * tool is bound to, and shapes the answer.
+ * Talks to NinjaOne: signs a technician in with the authorization code grant
+ * and keeps that sign-in alive, turns a tool call into exactly one HTTP
+ * request to the endpoint that tool is bound to, made with the technician's
+ * own token, and shapes the answer.
  */
 import type { Config } from './config.ts';
-import type { CatalogTool, JsonSchema, MultipartField } from './types.ts';
+import type { Access, CatalogTool, JsonSchema, MultipartField } from './types.ts';
 
 const REQUEST_TIMEOUT_MS = 25_000;
 const MAX_RESPONSE_BYTES = 6 * 1024 * 1024;
@@ -19,6 +20,9 @@ export class ArgumentError extends Error {}
 /** NinjaOne could not be reached or would not issue a token. Safe to show to the caller. */
 export class UpstreamError extends Error {}
 
+/** NinjaOne said no to a sign-in or to renewing one: trying the same thing again cannot work. Safe to show to the caller. */
+export class SignInRefused extends UpstreamError {}
+
 export interface ApiResult {
   ok: boolean;
   status: number;
@@ -28,18 +32,29 @@ export interface ApiResult {
   blob?: { base64: string; mimeType: string };
 }
 
-// --- tokens ---------------------------------------------------------------
+// --- signing a technician in ------------------------------------------------
 
-interface CachedToken {
-  token: string;
+/** One technician's NinjaOne tokens. Kept only with their sign-in, which the OAuth library encrypts. */
+export interface NinjaTokens {
+  accessToken: string;
+  refreshToken: string;
+  /** When the access token stops working, in milliseconds since 1970. */
   expiresAt: number;
+  /** The NinjaOne scopes the technician approved. */
+  scope: string;
 }
 
-// Tokens live in memory only: per isolate, never in KV, never in logs.
-const tokens = new Map<string, CachedToken | Promise<CachedToken>>();
+/** What one tool call needs of a sign-in. */
+export type NinjaSession = Pick<NinjaTokens, 'accessToken' | 'scope'>;
 
-function tokenKey(config: Config): string {
-  return `${config.baseUrl}|${config.clientId}|${config.scopes}`;
+/**
+ * The NinjaOne scopes one sign-in asks for. The right to change things is
+ * requested only when the sign-in was granted an access class that changes
+ * things. offline_access is what makes NinjaOne issue a refresh token.
+ */
+export function scopesFor(config: Config, access: readonly Access[]): string {
+  const scopes = config.scopes ?? (access.some((entry) => entry !== 'read') ? 'monitoring management' : 'monitoring');
+  return `${scopes} offline_access`;
 }
 
 interface TokenReply {
@@ -50,7 +65,9 @@ interface TokenReply {
 }
 
 /** One POST to NinjaOne's token endpoint, as this server's API application. */
-async function postToken(config: Config, fetcher: FetchLike, form: Record<string, string>): Promise<TokenReply> {
+async function postToken(config: Config, form: Record<string, string>): Promise<TokenReply> {
+  // Held in a local so the platform's fetch is never called as a method of `config`.
+  const fetcher: FetchLike = config.fetch ?? fetch;
   const body = new URLSearchParams({ ...form, client_id: config.clientId, client_secret: config.clientSecret });
   let response: Response;
   try {
@@ -81,66 +98,26 @@ async function postToken(config: Config, fetcher: FetchLike, form: Record<string
   return { status: response.status, ok: response.ok && typeof payload?.access_token === 'string', payload };
 }
 
-/** What NinjaOne said went wrong, for an error message: its status and, when it gave one, its reason. Never a token. */
+/** The OAuth error code NinjaOne answered with, if it gave one that looks like a code. */
+function errorCode(reply: TokenReply): string | undefined {
+  const code = reply.payload?.error;
+  return typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? code : undefined;
+}
+
+/**
+ * What NinjaOne said went wrong, for an error message: its status and error code.
+ * Its free-text description is left out, because a server may quote the code or
+ * token it was sent there, and these messages reach the MCP client.
+ */
 function refusal(reply: TokenReply): string {
-  const reason = [reply.payload?.error, reply.payload?.error_description].filter((part) => typeof part === 'string').join(': ');
-  return `HTTP ${reply.status}${reason ? `, ${reason.slice(0, 200)}` : ''}`;
+  const code = errorCode(reply);
+  return `HTTP ${reply.status}${code ? `, ${code}` : ''}`;
 }
 
 function lifetimeMs(payload: any): number {
   const seconds = Number(payload?.expires_in);
   return (Number.isFinite(seconds) && seconds > 0 ? seconds : 3600) * 1000;
 }
-
-async function requestToken(config: Config, fetcher: FetchLike): Promise<CachedToken> {
-  const reply = await postToken(config, fetcher, { grant_type: 'client_credentials', scope: config.scopes });
-  if (!reply.ok) {
-    throw new UpstreamError(
-      `NinjaOne refused to issue an API token (${refusal(reply)}). ` +
-        `Check NINJAONE_CLIENT_ID and NINJAONE_CLIENT_SECRET, that NINJAONE_BASE_URL is your region, and that the ` +
-        `NinjaOne API application allows the Client Credentials grant with the scopes: ${config.scopes}.`,
-    );
-  }
-  // Renew a minute early so a token never expires mid-request.
-  return { token: reply.payload.access_token, expiresAt: Date.now() + Math.max(30_000, lifetimeMs(reply.payload) - 60_000) };
-}
-
-async function getToken(config: Config, fetcher: FetchLike): Promise<string> {
-  const key = tokenKey(config);
-  const cached = tokens.get(key);
-  if (cached instanceof Promise) return (await cached).token;
-  if (cached && cached.expiresAt > Date.now()) return cached.token;
-  const pending = requestToken(config, fetcher);
-  tokens.set(key, pending);
-  try {
-    const fresh = await pending;
-    tokens.set(key, fresh);
-    return fresh.token;
-  } catch (error) {
-    tokens.delete(key);
-    throw error;
-  }
-}
-
-/** Forgets cached tokens. Used by tests and after NinjaOne rejects a token. */
-export function clearTokenCache(): void {
-  tokens.clear();
-}
-
-// --- signing a technician in ------------------------------------------------
-
-/** One technician's NinjaOne tokens. Kept only with their sign-in, which the OAuth library encrypts. */
-export interface NinjaTokens {
-  accessToken: string;
-  refreshToken: string;
-  /** When the access token stops working, in milliseconds since 1970. */
-  expiresAt: number;
-  /** The NinjaOne scopes the technician approved. */
-  scope: string;
-}
-
-/** NinjaOne said no to a sign-in or to renewing one: trying the same thing again cannot work. Safe to show to the caller. */
-export class SignInRefused extends UpstreamError {}
 
 export interface AuthorizeRequest {
   /** This server's own callback address, exactly as saved on the NinjaOne API application. */
@@ -181,7 +158,7 @@ function isTemporary(reply: TokenReply): boolean {
 
 /** Turns the code NinjaOne sent to this server's callback into the technician's tokens. */
 export async function exchangeCode(config: Config, input: { code: string; redirectUri: string; codeVerifier: string; scope: string }): Promise<NinjaTokens> {
-  const reply = await postToken(config, config.fetch ?? fetch, {
+  const reply = await postToken(config, {
     grant_type: 'authorization_code',
     code: input.code,
     redirect_uri: input.redirectUri,
@@ -192,7 +169,7 @@ export async function exchangeCode(config: Config, input: { code: string; redire
     throw new SignInRefused(
       `NinjaOne refused to finish the sign-in (${refusal(reply)}). Whoever runs this server should check NINJAONE_CLIENT_ID and ` +
         `NINJAONE_CLIENT_SECRET, that NINJAONE_BASE_URL is the right region, and that the NinjaOne API application allows the ` +
-        `Authorization Code grant and lists this redirect URI: ${input.redirectUri}`,
+        `Authorization Code grant with the redirect URI "${input.redirectUri}".`,
     );
   }
   if (typeof reply.payload.refresh_token !== 'string' || !reply.payload.refresh_token) {
@@ -210,22 +187,33 @@ export async function exchangeCode(config: Config, input: { code: string; redire
  * back a new refresh token as well; if it does not, the current one stays.
  * Throws SignInRefused when the sign-in is over for good (the technician was
  * removed, or revoked this server), UpstreamError when it is worth trying again.
+ *
+ * Ending a sign-in cannot be undone, so only NinjaOne saying "invalid_grant",
+ * which is about this technician's refresh token and nothing else, ends it.
+ * Every other refusal (the server's own credentials, a grant type switched off
+ * on the API application, something in front of NinjaOne answering for it)
+ * leaves the sign-in in place for when whoever runs the server has fixed it.
  */
 export async function refreshTokens(config: Config, current: NinjaTokens): Promise<NinjaTokens> {
-  const reply = await postToken(config, config.fetch ?? fetch, { grant_type: 'refresh_token', refresh_token: current.refreshToken });
+  const reply = await postToken(config, { grant_type: 'refresh_token', refresh_token: current.refreshToken });
   if (reply.ok) {
     const rotated = typeof reply.payload.refresh_token === 'string' && reply.payload.refresh_token ? reply.payload.refresh_token : current.refreshToken;
     return tokensFrom(reply.payload, rotated, current.scope);
   }
-  if (reply.payload?.error === 'invalid_client') {
-    // The server's own credentials were refused. That is the operator's to fix and says nothing about this technician.
-    console.error(JSON.stringify({ event: 'ninjaone_client_refused', status: reply.status }));
-    throw new UpstreamError(`NinjaOne refused this server's own credentials (${refusal(reply)}). Whoever runs it should check NINJAONE_CLIENT_ID and NINJAONE_CLIENT_SECRET.`);
-  }
+  const code = errorCode(reply);
+  if (code === 'invalid_grant') throw new SignInRefused(`NinjaOne would not renew this sign-in (${refusal(reply)}). Sign in again.`);
   if (isTemporary(reply) || (reply.status >= 200 && reply.status < 300)) {
     throw new UpstreamError(`NinjaOne could not renew the sign-in (${refusal(reply)}). Try again in a minute.`);
   }
-  throw new SignInRefused(`NinjaOne would not renew this sign-in (${refusal(reply)}). Sign in again.`);
+  // Not about this technician, and not likely to pass on its own: say so where whoever runs the server will see it.
+  console.error(JSON.stringify({ event: 'ninjaone_refresh_refused', status: reply.status, ...(code ? { code } : {}) }));
+  if (code === 'invalid_client') {
+    throw new UpstreamError(`NinjaOne refused this server's own credentials (${refusal(reply)}). Whoever runs it should check NINJAONE_CLIENT_ID and NINJAONE_CLIENT_SECRET.`);
+  }
+  throw new UpstreamError(
+    `NinjaOne would not renew the sign-in (${refusal(reply)}). Whoever runs this server should check its NinjaOne API application. ` +
+      `If this keeps happening, disconnect and reconnect this server in the MCP client to sign in to NinjaOne again.`,
+  );
 }
 
 // --- building the request ---------------------------------------------------
@@ -494,13 +482,13 @@ export function fitToBudget(raw: string, truncatedUpstream: boolean, maxChars: n
   return `${raw.slice(0, maxChars)}\n\n[Truncated: the response was cut off and is not complete JSON. ${NARROW_HINT}]`;
 }
 
-function errorHint(status: number, tool: CatalogTool, config: Config): string {
-  if (status === 401) return ' NinjaOne rejected the API token.';
+function errorHint(status: number, tool: CatalogTool, session: NinjaSession): string {
+  if (status === 401) return ' NinjaOne no longer accepts this sign-in. Disconnect and reconnect this server in the MCP client to sign in to NinjaOne again.';
   if (status === 403) {
     return (
-      ` NinjaOne refused this call. The NinjaOne API application may lack a scope it needs` +
+      ` NinjaOne refused this call. The signed-in technician's NinjaOne role may not allow it, or the sign-in lacks a scope it needs` +
       (tool.method === 'GET' ? '' : ' (changing data needs "management")') +
-      `; this server currently requests: ${config.scopes}.`
+      `; it has: ${session.scope}.`
     );
   }
   if (status === 404) return ' Nothing was found at that address: check the IDs.';
@@ -508,34 +496,27 @@ function errorHint(status: number, tool: CatalogTool, config: Config): string {
   return '';
 }
 
-/** Makes the NinjaOne call for one tool. Throws ArgumentError for bad arguments, UpstreamError when NinjaOne is unreachable. */
-export async function callNinjaOne(config: Config, tool: CatalogTool, args: Record<string, unknown>): Promise<ApiResult> {
+/**
+ * Makes the NinjaOne call for one tool, as the technician who signed in.
+ * Throws ArgumentError for bad arguments, UpstreamError when NinjaOne is unreachable.
+ */
+export async function callNinjaOne(config: Config, tool: CatalogTool, args: Record<string, unknown>, session: NinjaSession): Promise<ApiResult> {
   const request = buildRequest(config.baseUrl, tool, args);
   // Held in a local so the platform's fetch is never called as a method of `config`.
   const fetcher: FetchLike = config.fetch ?? fetch;
 
-  const send = async (): Promise<Response> => {
-    const token = await getToken(config, fetcher);
-    try {
-      return await fetcher(request.url, {
-        method: request.method,
-        headers: { ...request.headers, Authorization: `Bearer ${token}` },
-        body: request.body,
-        // Never follow a redirect: the token must only ever go to the configured NinjaOne host.
-        redirect: 'manual',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-    } catch (error) {
-      throw new UpstreamError(`The request to NinjaOne failed (${describeFailure(error)}).`);
-    }
-  };
-
-  let response = await send();
-  if (response.status === 401) {
-    // The cached token may have been revoked; get a new one and try exactly once more.
-    await response.body?.cancel().catch(() => {});
-    tokens.delete(tokenKey(config));
-    response = await send();
+  let response: Response;
+  try {
+    response = await fetcher(request.url, {
+      method: request.method,
+      headers: { ...request.headers, Authorization: `Bearer ${session.accessToken}` },
+      body: request.body,
+      // Never follow a redirect: the token must only ever go to the configured NinjaOne host.
+      redirect: 'manual',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw new UpstreamError(`The request to NinjaOne failed (${describeFailure(error)}).`);
   }
 
   const status = response.status;
@@ -558,7 +539,7 @@ export async function callNinjaOne(config: Config, tool: CatalogTool, args: Reco
   const { text, truncated } = await readText(response, MAX_RESPONSE_BYTES);
   if (!ok) {
     const detail = fitToBudget(text, truncated, 2000);
-    return { ok: false, status, text: `NinjaOne returned HTTP ${status}.${errorHint(status, tool, config)}${detail ? `\n${detail}` : ''}` };
+    return { ok: false, status, text: `NinjaOne returned HTTP ${status}.${errorHint(status, tool, session)}${detail ? `\n${detail}` : ''}` };
   }
   if (!text.trim()) return { ok: true, status, text: `Done (HTTP ${status}, no content).` };
   return { ok: true, status, text: fitToBudget(text, truncated, config.maxResponseChars) };

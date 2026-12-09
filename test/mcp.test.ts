@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { catalog } from '../src/catalog.ts';
 import type { Config } from '../src/config.ts';
 import { callTool, listTools, type Grant } from '../src/mcp.ts';
-import { clearTokenCache } from '../src/ninjaone.ts';
 import { resolvePermissions, type Manifest } from '../src/permissions.ts';
 import { ACCESS_CLASSES } from '../src/types.ts';
 
@@ -10,6 +9,8 @@ interface Seen {
   method: string;
   url: string;
   body?: string;
+  /** Present only when it is not the token of the admin signed in as `everything`. */
+  authorization?: string;
 }
 
 function setup(manifest: Manifest, options: { readOnly?: boolean; toolMode?: Config['toolMode'] } = {}) {
@@ -18,27 +19,29 @@ function setup(manifest: Manifest, options: { readOnly?: boolean; toolMode?: Con
     baseUrl: 'https://app.ninjarmm.com',
     clientId: 'id',
     clientSecret: 'secret',
-    scopes: 'monitoring management',
-    accessKey: 'k'.repeat(40),
     maxResponseChars: 10_000,
     toolMode: options.toolMode ?? 'full',
     permissions: resolvePermissions(manifest, catalog.tools, options),
     fetch: async (url, init) => {
-      if (url.endsWith('/ws/oauth/token')) return Response.json({ access_token: 't', expires_in: 3600 });
-      seen.push({ method: init?.method ?? 'GET', url, body: typeof init?.body === 'string' ? init.body : undefined });
+      const authorization = new Headers(init?.headers).get('Authorization') ?? '';
+      seen.push({
+        method: init?.method ?? 'GET',
+        url,
+        body: typeof init?.body === 'string' ? init.body : undefined,
+        ...(authorization === 'Bearer admin-token' ? {} : { authorization }),
+      });
       return Response.json({ ok: true });
     },
   };
   return { config, seen };
 }
 
-const everything: Grant = { access: [...ACCESS_CLASSES], via: 'access-key', client: 'access-key' };
-const readOnlyGrant: Grant = { access: ['read'], via: 'oauth', client: 'Test client' };
+const everything: Grant = { access: [...ACCESS_CLASSES], client: 'Admin client', signIn: 'sign-in-1', ninja: { accessToken: 'admin-token', scope: 'monitoring management offline_access' } };
+const readOnlyGrant: Grant = { access: ['read'], client: 'Test client', signIn: 'sign-in-2', ninja: { accessToken: 'reader-token', scope: 'monitoring offline_access' } };
 const text = (result: { content: unknown[] }) => (result.content as { text?: string }[]).map((part) => part.text ?? '').join('\n');
 
 describe('callTool', () => {
   beforeEach(() => {
-    clearTokenCache();
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
 
@@ -47,6 +50,16 @@ describe('callTool', () => {
     const result = await callTool(config, everything, 'get_device', { id: 7 });
     expect(result.isError).toBeUndefined();
     expect(seen).toEqual([{ method: 'GET', url: 'https://app.ninjarmm.com/v2/device/7', body: undefined }]);
+  });
+
+  it('calls NinjaOne as the technician who signed in, never as anyone else', async () => {
+    const { config, seen } = setup({ version: 1, categories: { devices: ['read'] } });
+    await callTool(config, readOnlyGrant, 'get_device', { id: 7 });
+    await callTool(config, everything, 'get_device', { id: 7 });
+    await callTool(config, readOnlyGrant, 'get_device', { id: 8 });
+    expect(seen.map((entry) => entry.authorization ?? 'Bearer admin-token')).toEqual(['Bearer reader-token', 'Bearer admin-token', 'Bearer reader-token']);
+    // Nothing but the API call itself goes to NinjaOne: no token is fetched on the server's own account.
+    expect(seen.every((entry) => entry.url.includes('/v2/device/'))).toBe(true);
   });
 
   it('refuses tools the manifest leaves off, without calling NinjaOne', async () => {
@@ -78,7 +91,7 @@ describe('callTool', () => {
 
   it('a connection with no grant can do nothing', async () => {
     const { config, seen } = setup({ version: 1, categories: { '*': 'all' } });
-    const nobody: Grant = { access: [], via: 'oauth', client: 'x' };
+    const nobody: Grant = { ...readOnlyGrant, access: [] };
     expect((await callTool(config, nobody, 'get_device', { id: 7 })).isError).toBe(true);
     expect(listTools(config, nobody).map((tool) => tool.name)).toEqual(['ninjaone_permissions']);
     expect(seen).toEqual([]);
@@ -154,7 +167,7 @@ describe('callTool', () => {
 
   it('anything that can make devices run scripts needs execute', async () => {
     const { config, seen } = setup({ version: 1, categories: { policies: ['read', 'write'], scripting: ['read'], devices: ['read', 'write'] } });
-    const writer: Grant = { access: ['read', 'write'], via: 'oauth', client: 'x' };
+    const writer: Grant = { ...everything, access: ['read', 'write'] };
     const body = { scripts: [{ scriptId: 9, runAs: 'SYSTEM' }] };
     expect((await callTool(config, writer, 'create_custom_fields_policy_condition', { policy_id: 3, body })).isError).toBe(true);
     expect((await callTool(config, writer, 'create_windows_event_policy_condition', { policy_id: 3, body })).isError).toBe(true);
@@ -173,16 +186,17 @@ describe('callTool', () => {
     expect(seen).toEqual([]);
   });
 
-  it('writes an audit line without arguments or results', async () => {
+  it('writes an audit line that names the sign-in, without arguments, results or tokens', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const { config } = setup({ version: 1, categories: { ticketing: 'all' } });
     await callTool(config, readOnlyGrant, 'create_ticket', { body: { subject: 'TOP-SECRET-SUBJECT' } });
     await callTool(config, everything, 'create_ticket', { body: { subject: 'TOP-SECRET-SUBJECT' } });
     const lines = log.mock.calls.map((call) => String(call[0]));
     expect(lines).toHaveLength(2);
-    expect(JSON.parse(lines[0]!)).toMatchObject({ event: 'tool_call', tool: 'create_ticket', outcome: 'denied', reason: 'grant', client: 'Test client' });
-    expect(JSON.parse(lines[1]!)).toMatchObject({ event: 'tool_call', tool: 'create_ticket', outcome: 'ok', status: 200, access: 'write' });
+    expect(JSON.parse(lines[0]!)).toMatchObject({ event: 'tool_call', tool: 'create_ticket', outcome: 'denied', reason: 'grant', client: 'Test client', signIn: 'sign-in-2' });
+    expect(JSON.parse(lines[1]!)).toMatchObject({ event: 'tool_call', tool: 'create_ticket', outcome: 'ok', status: 200, access: 'write', signIn: 'sign-in-1' });
     expect(lines.join('\n')).not.toContain('TOP-SECRET');
+    expect(lines.join('\n')).not.toMatch(/admin-token|reader-token/);
   });
 });
 
@@ -214,7 +228,9 @@ describe('listTools', () => {
     const { config, seen } = setup({ version: 1, categories: { devices: 'all' }, tools: { reboot_device: { allowedValues: { mode: ['NORMAL'] } } } });
     const report = text(await callTool(config, readOnlyGrant, 'ninjaone_permissions', { includeDisabled: true }));
     expect(report).toContain('signed-in client "Test client"');
+    expect(report).toContain('calls run as the technician who signed in');
     expect(report).toContain('granted to this connection: read');
+    expect(report).not.toContain('reader-token');
     expect(report).toContain('+ get_device (read)');
     expect(report).toContain('- reboot_device (execute): this connection was not granted "execute"');
     expect(seen).toEqual([]);
@@ -223,7 +239,6 @@ describe('listTools', () => {
 
 describe('compact mode', () => {
   beforeEach(() => {
-    clearTokenCache();
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
   const compact = (manifest: Manifest, options: { readOnly?: boolean } = {}) => setup(manifest, { ...options, toolMode: 'compact' });

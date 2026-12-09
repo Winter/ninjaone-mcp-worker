@@ -1,27 +1,19 @@
 const encoder = new TextEncoder();
 
-async function sha256(value: string): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
+function base64url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 /**
- * Compares two secrets without leaking, through timing, how much of a guess
- * was right. Both sides are hashed first, so length is not leaked either.
+ * A one-time secret and its SHA-256 challenge (PKCE, RFC 7636) for this
+ * server's own sign-in at NinjaOne. The challenge goes out with the browser;
+ * the secret stays here until the code comes back, so a code that leaks on
+ * the way is no use to anyone else.
  */
-export async function sameSecret(a: string, b: string): Promise<boolean> {
-  const [left, right] = await Promise.all([sha256(a), sha256(b)]);
-  let difference = 0;
-  for (let index = 0; index < left.length; index++) difference |= left[index]! ^ right[index]!;
-  return difference === 0;
-}
-
-/**
- * A short, non-reversible label for the current access key. Sign-ins remember
- * it, so changing MCP_ACCESS_KEY signs every client out.
- */
-export async function keyFingerprint(accessKey: string): Promise<string> {
-  const digest = await sha256(`ninjaone-mcp-worker:key-id:${accessKey}`);
-  return [...digest.subarray(0, 8)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+export async function pkcePair(): Promise<{ verifier: string; challenge: string }> {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(verifier)));
+  return { verifier, challenge: base64url(digest) };
 }
 
 export function escapeHtml(value: string): string {

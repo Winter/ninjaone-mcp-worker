@@ -23,8 +23,6 @@ label.access + label.access { border-top: 1px solid var(--line); }
 label.access input { margin-top: 5px; }
 label.access strong { display: block; }
 label.access span { color: var(--muted); font-size: 14px; }
-label.key { display: block; font-weight: 600; font-size: 14px; margin: 18px 0 6px; }
-input[type=password] { width: 100%; padding: 10px 12px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; }
 .actions { display: flex; gap: 10px; margin-top: 20px; }
 button { font: inherit; padding: 10px 18px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
@@ -47,18 +45,20 @@ function page(title: string, body: string, status = 200, headers?: Headers): Res
   return new Response(html, { status, headers: pageHeaders(headers) });
 }
 
-export function landingPage(origin: string): Response {
+export function landingPage(origin: string, redirectUri: string): Response {
   return page(
     'NinjaOne MCP server',
     `<h1>NinjaOne MCP server</h1>
 <p>This server is running. Add it to your MCP client with this address:</p>
 <p><code>${escapeHtml(origin)}/mcp</code></p>
-<p class="muted">Your client will open a sign-in page that asks for this server's access key.</p>`,
+<p class="muted">Your client will open a sign-in page that takes you to NinjaOne. You sign in there with your own NinjaOne account, and the client works within what that account may do.</p>
+<p class="muted">Setting this server up? Its NinjaOne API application needs this redirect URI:</p>
+<p><code>${escapeHtml(redirectUri)}</code></p>`,
   );
 }
 
-export function messagePage(title: string, message: string, status: number): Response {
-  return page(title, `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`, status);
+export function messagePage(title: string, message: string, status: number, headers?: Headers): Response {
+  return page(title, `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`, status, headers);
 }
 
 export function misconfiguredResponse(request: Request, problems: string[]): Response {
@@ -81,7 +81,7 @@ export interface ConsentPageOptions {
   /** The original authorization query, so a failed attempt can start again cleanly. */
   returnQuery: string;
   config: Config;
-  notice?: 'bad_key' | 'no_access';
+  notice?: 'no_access';
   headers: Headers;
 }
 
@@ -100,7 +100,6 @@ export function consentPage({ details, handle, returnQuery, config, notice, head
     ? `Published by <strong>${escapeHtml(details.clientDomain)}</strong>.`
     : 'This app registered itself, so its name is not verified.';
   const notices: Record<NonNullable<ConsentPageOptions['notice']>, string> = {
-    bad_key: 'That access key is not correct.',
     no_access: 'Choose at least one kind of access.',
   };
 
@@ -128,11 +127,10 @@ ${
 ${choices}
 </fieldset>
 <p class="muted">Only what this server's permissions.json enables is offered here${config.permissions.readOnly ? ', and READ_ONLY is on' : ''}. You can grant less, never more.</p>
-<label class="key" for="access_key">Server access key</label>
-<input type="password" id="access_key" name="access_key" required autocomplete="current-password" autofocus>
+<p>Next you sign in to NinjaOne with your own account. ${name} then works as you: it can reach only what your NinjaOne role allows, within the access ticked above. Continue only if you started connecting it yourself.</p>
 <div class="actions">
-<button class="primary" type="submit" name="decision" value="approve">Allow</button>
-<button type="submit" name="decision" value="deny" formnovalidate>Cancel</button>
+<button class="primary" type="submit" name="decision" value="approve">Continue to NinjaOne</button>
+<button type="submit" name="decision" value="deny">Cancel</button>
 </div>
 </form>`;
   return page(`Connect ${details.clientName} to NinjaOne`, body, notice ? 400 : 200, headers);
