@@ -5,7 +5,7 @@
  *
  *   npm run test:e2e
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -19,6 +19,7 @@ const ORIGIN = `http://localhost:${PORT}`;
 const KEY = 'e2e-0123456789abcdef0123456789abcdef-key';
 const NEW_KEY = 'e2e-fedcba9876543210fedcba9876543210-new';
 const REDIRECT = 'http://127.0.0.1:9/callback';
+const WINDOWS = process.platform === 'win32';
 
 let passed = 0;
 const failures: string[] = [];
@@ -42,9 +43,10 @@ async function startWorker(ninjaUrl: string, accessKey: string, state: string, e
     MCP_ACCESS_KEY: accessKey,
     MAX_RESPONSE_CHARS: '20000',
   };
-  const args = ['wrangler', 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', state, '--show-interactive-dev-session=false'];
+  // Wrangler's own script, run with this Node: `npx` is a .cmd file on Windows, which spawn cannot start.
+  const args = [join(root, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', state, '--show-interactive-dev-session=false'];
   for (const [name, value] of Object.entries(vars)) args.push('--var', `${name}:${value}`);
-  const child = spawn('npx', args, { cwd: root, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  const child = spawn(process.execPath, args, { cwd: root, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS });
   let output = '';
   child.stdout!.on('data', (chunk) => (output += chunk));
   child.stderr!.on('data', (chunk) => (output += chunk));
@@ -67,10 +69,11 @@ async function startWorker(ninjaUrl: string, accessKey: string, state: string, e
 }
 
 async function stopWorker(child: ChildProcess): Promise<void> {
-  // wrangler runs under npx and starts workerd, so signal the whole process group.
+  // wrangler starts workerd, so stop the whole process tree: a process group, or taskkill on Windows.
   const signal = (name: NodeJS.Signals) => {
     try {
-      process.kill(-child.pid!, name);
+      if (WINDOWS) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+      else process.kill(-child.pid!, name);
     } catch {
       // already gone
     }
