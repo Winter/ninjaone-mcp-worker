@@ -1,0 +1,28 @@
+{
+  "$schema": "./permissions.schema.json",
+  "version": 1,
+  "categories": {
+    "activities": ["read"],
+    "alerts": ["read"],
+    "assets": "none",
+    "backup": ["read"],
+    "billing": "none",
+    "custom-fields": "none",
+    "devices": ["read"],
+    "documentation": "none",
+    "knowledge-base": "none",
+    "organizations": ["read"],
+    "policies": ["read"],
+    "queries": ["read"],
+    "scripting": ["read"],
+    "system": ["read"],
+    "ticketing": ["read"],
+    "users": "none",
+    "vulnerability": "none",
+    "webhooks": "none"
+  },
+  "tools": {
+    "get_device_geolocation_history": false
+  },
+  "exposeSecureFieldValues": false
+}
