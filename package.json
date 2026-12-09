@@ -1,0 +1,59 @@
+{
+  "name": "ninjaone-mcp-worker",
+  "version": "0.1.0",
+  "description": "Community MCP server for the NinjaOne API on Cloudflare Workers, with a deny-by-default permission manifest.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "node scripts/check-permissions.ts",
+    "permissions": "node scripts/check-permissions.ts --list",
+    "docs": "node scripts/build-docs.ts",
+    "generate": "node scripts/generate-catalog.ts && node scripts/build-docs.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "node test/e2e/run.ts"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.4.1",
+    "@modelcontextprotocol/server": "2.5.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261207.1",
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.172.1"
+  },
+  "cloudflare": {
+    "bindings": {
+      "NINJAONE_BASE_URL": {
+        "description": "The address you sign in to NinjaOne at, e.g. https://app.ninjarmm.com, https://eu.ninjarmm.com, https://oc.ninjarmm.com, https://ca.ninjarmm.com or https://us2.ninjarmm.com."
+      },
+      "NINJAONE_CLIENT_ID": {
+        "description": "Client ID of a NinjaOne API application (Administration > Apps > API > Client App IDs) created with the 'API Services (machine-to-machine)' platform and the Client Credentials grant."
+      },
+      "NINJAONE_CLIENT_SECRET": {
+        "description": "Client secret of that NinjaOne API application. NinjaOne only shows it once."
+      },
+      "MCP_ACCESS_KEY": {
+        "description": "The password for this MCP server: at least 32 random characters, for example the output of `openssl rand -hex 32`. You type it once per MCP client when connecting. Anyone who has it can use every tool your permissions.json allows."
+      },
+      "READ_ONLY": {
+        "description": "Set to true to block every tool that changes anything, whatever permissions.json says."
+      },
+      "TOOL_MODE": {
+        "description": "Leave as `compact`: the assistant gets three small tools and looks NinjaOne tools up as it needs them. `full` lists every enabled tool up front, which uses far more of the assistant's context."
+      },
+      "OAUTH_KV": {
+        "description": "Stores sign-in grants for MCP clients. Tokens are stored only as hashes."
+      }
+    }
+  }
+}

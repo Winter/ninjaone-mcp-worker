@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ninjaone-mcp-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Lets the sign-in flow read an MCP client's published details without reaching private addresses.
+  "compatibility_flags": ["global_fetch_strictly_public"],
+
+  // Every deploy first checks permissions.json. A typo stops the deploy instead of silently changing what is allowed.
+  "build": { "command": "npm run check" },
+
+  // Not secret. Change them here or in the dashboard (Settings > Variables and Secrets).
+  "vars": {
+    // Your NinjaOne region: app.ninjarmm.com (US), eu.ninjarmm.com, ca.ninjarmm.com, oc.ninjarmm.com, us2.ninjarmm.com
+    "NINJAONE_BASE_URL": "https://app.ninjarmm.com",
+    // "true" turns off every tool that changes anything, whatever permissions.json says.
+    "READ_ONLY": "false",
+    // "compact": the assistant gets three tools (find, describe, call) and looks the rest up as needed.
+    // "full": every enabled tool is listed up front, which costs far more of the assistant's context.
+    "TOOL_MODE": "compact"
+  },
+
+  // Secrets (set when you deploy, never stored in this file):
+  //   NINJAONE_CLIENT_ID, NINJAONE_CLIENT_SECRET, MCP_ACCESS_KEY
+
+  // Holds sign-ins (hashed tokens). Created automatically on deploy.
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+
+  // Slows down guessing at the sign-in page: 10 tries a minute per visitor.
+  "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
+
+  // Each tool call writes one audit line (tool, client, outcome; never arguments or results).
+  "observability": { "enabled": true },
+
+  // Preview addresses would be extra, unwatched doors into the same server.
+  "preview_urls": false
+}

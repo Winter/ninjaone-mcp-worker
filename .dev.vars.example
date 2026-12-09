@@ -1,0 +1,4 @@
+# Secrets. Copy to .dev.vars for local development; the Deploy to Cloudflare button asks for these.
+NINJAONE_CLIENT_ID=your-ninjaone-client-id
+NINJAONE_CLIENT_SECRET=your-ninjaone-client-secret
+MCP_ACCESS_KEY=change-me-to-the-output-of-openssl-rand-hex-32
