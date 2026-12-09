@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { catalog } from '../src/catalog.ts';
 import type { Config } from '../src/config.ts';
-import { ArgumentError, buildRequest, callNinjaOne, clearTokenCache, fitToBudget, UpstreamError } from '../src/ninjaone.ts';
+import { ArgumentError, authorizeUrl, buildRequest, callNinjaOne, clearTokenCache, exchangeCode, fitToBudget, refreshTokens, SignInRefused, UpstreamError, type NinjaTokens } from '../src/ninjaone.ts';
 import { resolvePermissions } from '../src/permissions.ts';
 import type { CatalogTool } from '../src/types.ts';
 
@@ -260,5 +260,120 @@ describe('callNinjaOne', () => {
     });
     const result = await callNinjaOne(cfg, tool('download_knowledge_base_article'), { articleId: 5 });
     expect(result.blob).toEqual({ mimeType: 'application/pdf', base64: 'AQID' });
+  });
+});
+
+describe('signing a technician in', () => {
+  const REDIRECT = 'https://mcp.example.com/callback';
+  const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+
+  function config(fetcher: Config['fetch']): Config {
+    return {
+      baseUrl: BASE,
+      clientId: 'id',
+      clientSecret: 'secret',
+      scopes: 'monitoring',
+      accessKey: 'k'.repeat(40),
+      maxResponseChars: 10_000,
+      toolMode: 'full',
+      permissions: resolvePermissions({ version: 1, categories: { '*': 'all' } }, catalog.tools),
+      fetch: fetcher,
+    };
+  }
+  const current: NinjaTokens = { accessToken: 'a1', refreshToken: 'r1', expiresAt: 0, scope: 'monitoring offline_access' };
+
+  it('sends the browser to NinjaOne with the scopes spelt the way NinjaOne reads them', () => {
+    const url = authorizeUrl(config(undefined), { redirectUri: REDIRECT, scope: 'monitoring offline_access', state: 'st+a/te', codeChallenge: 'challenge' });
+    expect(url.startsWith(`${BASE}/ws/oauth/authorize?`)).toBe(true);
+    expect(url).toContain('scope=monitoring%20offline_access');
+    expect(Object.fromEntries(new URL(url).searchParams)).toEqual({
+      response_type: 'code',
+      client_id: 'id',
+      redirect_uri: REDIRECT,
+      scope: 'monitoring offline_access',
+      state: 'st+a/te',
+      code_challenge: 'challenge',
+      code_challenge_method: 'S256',
+    });
+    expect(url).not.toContain('secret');
+  });
+
+  it('swaps the code for tokens, as this server, without following redirects', async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const cfg = config(async (url, init) => {
+      calls.push({ url, init });
+      return json({ access_token: 'a1', refresh_token: 'r1', expires_in: 3600, scope: 'monitoring offline_access' });
+    });
+    const before = Date.now();
+    const tokens = await exchangeCode(cfg, { code: 'the-code', redirectUri: REDIRECT, codeVerifier: 'verifier', scope: 'monitoring offline_access' });
+    expect(tokens).toMatchObject({ accessToken: 'a1', refreshToken: 'r1', scope: 'monitoring offline_access' });
+    expect(tokens.expiresAt).toBeGreaterThanOrEqual(before + 3_600_000);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(`${BASE}/ws/oauth/token`);
+    expect(calls[0]!.init!.redirect).toBe('manual');
+    expect(Object.fromEntries(new URLSearchParams(calls[0]!.init!.body as string))).toEqual({
+      grant_type: 'authorization_code',
+      code: 'the-code',
+      redirect_uri: REDIRECT,
+      code_verifier: 'verifier',
+      client_id: 'id',
+      client_secret: 'secret',
+    });
+  });
+
+  it('refuses a sign-in NinjaOne refused, or one that could not be renewed later', async () => {
+    const refused = exchangeCode(config(async () => json({ error: 'invalid_grant', error_description: 'bad code' }, 400)), { code: 'x', redirectUri: REDIRECT, codeVerifier: 'v', scope: 'monitoring' });
+    await expect(refused).rejects.toThrow(SignInRefused);
+    await expect(refused).rejects.toThrow(/invalid_grant: bad code.*redirect URI: https:\/\/mcp\.example\.com\/callback/);
+    const noRefresh = exchangeCode(config(async () => json({ access_token: 'a1', expires_in: 3600 })), { code: 'x', redirectUri: REDIRECT, codeVerifier: 'v', scope: 'monitoring' });
+    await expect(noRefresh).rejects.toThrow(/Refresh Token grant/);
+    // NinjaOne having a bad minute is not a refusal.
+    const busy = await exchangeCode(config(async () => json({}, 503)), { code: 'x', redirectUri: REDIRECT, codeVerifier: 'v', scope: 'monitoring' }).catch((error: Error) => error);
+    expect(busy).toBeInstanceOf(UpstreamError);
+    expect(busy).not.toBeInstanceOf(SignInRefused);
+  });
+
+  it('renews with the refresh token and keeps whichever refresh token is current', async () => {
+    const bodies: string[] = [];
+    const rotating = config(async (_url, init) => {
+      bodies.push(init!.body as string);
+      return json({ access_token: 'a2', refresh_token: 'r2', expires_in: 1800 });
+    });
+    const rotated = await refreshTokens(rotating, current);
+    expect(rotated).toMatchObject({ accessToken: 'a2', refreshToken: 'r2', scope: 'monitoring offline_access' });
+    expect(rotated.expiresAt).toBeLessThanOrEqual(Date.now() + 1_800_000);
+    expect(Object.fromEntries(new URLSearchParams(bodies[0]))).toEqual({ grant_type: 'refresh_token', refresh_token: 'r1', client_id: 'id', client_secret: 'secret' });
+    // NinjaOne may not issue a new refresh token each time: then the old one is still the one to use.
+    const kept = await refreshTokens(config(async () => json({ access_token: 'a2', expires_in: 3600 })), current);
+    expect(kept.refreshToken).toBe('r1');
+  });
+
+  it('tells an ended sign-in apart from a NinjaOne outage or a misconfigured server', async () => {
+    const outcome = (response: () => Response | Promise<Response>) => refreshTokens(config(async () => response()), current).catch((error: Error) => error);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Over for good: the technician was removed, or revoked this server.
+    expect(await outcome(() => json({ error: 'invalid_grant' }, 400))).toBeInstanceOf(SignInRefused);
+    expect(await outcome(() => json({ resultCode: 'FAILURE' }, 401))).toBeInstanceOf(SignInRefused);
+    // Worth another try, with the sign-in left alone.
+    for (const response of [() => json({}, 500), () => json({}, 429), () => json({ ok: true }), () => json({ error: 'invalid_client' }, 401)]) {
+      const temporary = await outcome(response);
+      expect(temporary).toBeInstanceOf(UpstreamError);
+      expect(temporary).not.toBeInstanceOf(SignInRefused);
+    }
+    const unreachable = await outcome(() => {
+      throw new TypeError('fetch failed');
+    });
+    expect(unreachable).not.toBeInstanceOf(SignInRefused);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('never puts a token, a code or the client secret in an error', async () => {
+    const secrets = ['secret', 'the-code', 'verifier', 'r1', 'leaked-token'];
+    const errors = [
+      await exchangeCode(config(async () => json({ error: 'invalid_grant', access_token: 'leaked-token' }, 400)), { code: 'the-code', redirectUri: REDIRECT, codeVerifier: 'verifier', scope: 'monitoring' }).catch((error: Error) => error),
+      await refreshTokens(config(async () => json({ error: 'invalid_grant', refresh_token: 'leaked-token' }, 400)), current).catch((error: Error) => error),
+    ];
+    for (const error of errors) for (const value of secrets) expect((error as Error).message).not.toContain(value);
   });
 });
